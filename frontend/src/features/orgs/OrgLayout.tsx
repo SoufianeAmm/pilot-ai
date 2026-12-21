@@ -37,6 +37,7 @@ export function OrgLayout() {
 
   const tabs = [
     { to: '.', label: 'Overview', end: true },
+    { to: 'projects', label: 'Projects', end: false },
     { to: 'members', label: 'Members', end: false },
     ...(hasPermission(org.data.role, 'ORG_UPDATE') ? [{ to: 'settings', label: 'Settings', end: false }] : []),
   ]

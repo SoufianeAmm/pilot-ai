@@ -48,10 +48,17 @@ interface RequestOptions {
   body?: unknown
   signal?: AbortSignal
   headers?: Record<string, string>
+  /** 'blob' reads the response as a file (a download) instead of JSON. */
+  responseType?: 'json' | 'blob'
 }
 
 export function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   return apiRequest<T>('GET', path, { signal })
+}
+
+/** Downloads a file. It carries the access token, so it works where a plain link would not. */
+export function apiGetBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  return apiRequest<Blob>('GET', path, { signal, responseType: 'blob' })
 }
 
 export function apiPost<T>(path: string, body?: unknown, options: Omit<RequestOptions, 'body'> = {}): Promise<T> {
@@ -81,7 +88,7 @@ export async function apiRequest<T>(method: string, path: string, options: Reque
       response = await send(method, path, options, tokenStore.get())
     }
   }
-  return parse<T>(response)
+  return parse<T>(response, options)
 }
 
 let refreshInFlight: Promise<TokenResponse> | null = null
@@ -127,7 +134,9 @@ async function refreshSessionOrExpire(tokenUsed: string): Promise<boolean> {
 
 function send(method: string, path: string, options: RequestOptions, token: string | null): Promise<Response> {
   const headers: Record<string, string> = { Accept: 'application/json', ...options.headers }
-  if (options.body !== undefined) {
+  // A FormData body (a file upload) sets its own Content-Type, with the multipart boundary.
+  const isForm = options.body instanceof FormData
+  if (options.body !== undefined && !isForm) {
     headers['Content-Type'] = 'application/json'
   }
   if (token !== null) {
@@ -136,18 +145,21 @@ function send(method: string, path: string, options: RequestOptions, token: stri
   return fetch(`${API_BASE}${path}`, {
     method,
     headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
     signal: options.signal,
   })
 }
 
-async function parse<T>(response: Response): Promise<T> {
+async function parse<T>(response: Response, options: RequestOptions): Promise<T> {
   if (!response.ok) {
     const retryAfter = Number(response.headers.get('Retry-After')) || undefined
     throw new ApiError(response.status, await readProblem(response), retryAfter)
   }
   if (response.status === 204) {
     return undefined as T
+  }
+  if (options.responseType === 'blob') {
+    return (await response.blob()) as T
   }
   return (await response.json()) as T
 }
