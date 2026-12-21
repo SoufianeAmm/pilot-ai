@@ -3,12 +3,14 @@ import { LoginPage } from '../features/auth/LoginPage'
 import { RegisterPage } from '../features/auth/RegisterPage'
 import { GuestOnly, RequireAuth } from '../features/auth/RequireAuth'
 import { AcceptInvitationPage } from '../features/orgs/AcceptInvitationPage'
+import { DocumentsPage } from '../features/documents/DocumentsPage'
 import { CreateOrganizationPage } from '../features/orgs/CreateOrganizationPage'
 import { MembersPage } from '../features/orgs/MembersPage'
 import { OrgIndexRedirect } from '../features/orgs/OrgIndexRedirect'
 import { OrgLayout } from '../features/orgs/OrgLayout'
 import { OrgOverviewPage } from '../features/orgs/OrgOverviewPage'
 import { OrgSettingsPage } from '../features/orgs/OrgSettingsPage'
+import { ProjectsPage } from '../features/projects/ProjectsPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { AppLayout } from './AppLayout'
 
@@ -35,6 +37,8 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <OrgOverviewPage /> },
               { path: 'members', element: <MembersPage /> },
+              { path: 'projects', element: <ProjectsPage /> },
+              { path: 'projects/:projectId/documents', element: <DocumentsPage /> },
               { path: 'settings', element: <OrgSettingsPage /> },
             ],
           },
