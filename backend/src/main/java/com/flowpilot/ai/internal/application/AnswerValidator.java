@@ -3,8 +3,11 @@ package com.flowpilot.ai.internal.application;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import jakarta.validation.ConstraintViolation;
@@ -80,7 +83,42 @@ class AnswerValidator {
                     .sorted()
                     .collect(Collectors.joining("; ")), isEmpty(answer));
         }
+        Optional<String> cut = cutWord(answer);
+        if (cut.isPresent()) {
+            throw new InvalidAnswerException("the summary stops in the middle of the word \"" + cut.get()
+                    + "\"; write the summary again in full");
+        }
         return verifyReferences(answer, ledger);
+    }
+
+    private static final Pattern LAST_WORD = Pattern.compile("([\\p{L}\\p{N}]+)$");
+    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
+
+    /**
+     * The summary's last word when it is only the beginning of a longer word of the evidence, as in
+     * "Lina Ala" for "Lina Alaoui" or "15 March 2" for 2027: the local model sometimes stops a
+     * summary there under constrained JSON decoding. A summary ending with punctuation, or whose
+     * last word also appears whole in the evidence, is never treated as cut.
+     */
+    static Optional<String> cutWord(AnalystResponse answer) {
+        String summary = answer.summary() == null ? "" : answer.summary().strip();
+        Matcher last = LAST_WORD.matcher(summary);
+        if (!last.find()) {
+            return Optional.empty();
+        }
+        String stub = last.group(1).toLowerCase(Locale.ROOT);
+        boolean longer = false;
+        for (AnalystResponse.Evidence item : answer.evidence()) {
+            Matcher words = WORD.matcher(item.fact() == null ? "" : item.fact().toLowerCase(Locale.ROOT));
+            while (words.find()) {
+                String word = words.group();
+                if (word.equals(stub)) {
+                    return Optional.empty();
+                }
+                longer |= word.length() > stub.length() && word.startsWith(stub);
+            }
+        }
+        return longer ? Optional.of(last.group(1)) : Optional.empty();
     }
 
     private static boolean isEmpty(AnalystResponse answer) {

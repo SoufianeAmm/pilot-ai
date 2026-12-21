@@ -62,6 +62,37 @@ class AnswerValidatorTest {
     }
 
     @Test
+    void rejectsASummaryCutInTheMiddleOfAWordOfTheEvidence() {
+        String cutName = """
+                {"evidence": [{"ref": "DOC-1", "fact": "The release manager is Lina Alaoui."}],
+                 "summary": "The release manager is Lina Ala"}
+                """;
+        String cutYear = """
+                {"evidence": [{"ref": "DOC-1", "fact": "The beta ships on 15 March 2027."}],
+                 "summary": "The beta ships on 15 March 2"}
+                """;
+
+        assertThatThrownBy(() -> validator.validate(cutName, ledgerWith(1)))
+                .isInstanceOf(InvalidAnswerException.class)
+                .hasMessageContaining("middle of the word \"Ala\"");
+        assertThatThrownBy(() -> validator.validate(cutYear, ledgerWith(1)))
+                .hasMessageContaining("middle of the word \"2\"");
+    }
+
+    @Test
+    void acceptsCompleteSummaries_withOrWithoutAFinalFullStop() throws Exception {
+        String[] complete = {
+            "{\"evidence\": [{\"ref\": \"DOC-1\", \"fact\": \"Lina Alaoui leads it.\"}], \"summary\": \"It is Lina Ala.\"}",
+            "{\"evidence\": [{\"ref\": \"DOC-1\", \"fact\": \"Lina Alaoui leads it.\"}], \"summary\": \"It is Lina Alaoui\"}",
+            "{\"evidence\": [{\"ref\": \"DOC-1\", \"fact\": \"QA runs 2 weeks from 2027.\"}], \"summary\": \"QA runs 2\"}",
+            "{\"evidence\": [], \"summary\": \"Not in the documents\"}",
+        };
+        for (String reply : complete) {
+            assertThat(validator.validate(reply, ledgerWith(1)).answer().summary()).isNotBlank();
+        }
+    }
+
+    @Test
     void rejectsTextThatIsNotJson() {
         assertThatThrownBy(() -> validator.validate("Beta ships in March.", ledgerWith(1)))
                 .isInstanceOf(InvalidAnswerException.class)

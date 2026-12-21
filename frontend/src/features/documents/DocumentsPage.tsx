@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
+import { saveFile } from '../../api/download'
 import { errorMessage, isNotFound } from '../../api/errors'
 import { Button, FormAlert, SuccessNote } from '../../components/form'
 import { useCurrentOrg } from '../orgs/orgContext'
@@ -196,14 +197,7 @@ function DocumentRow({ item, orgId, projectId, onError }: RowProps) {
     mutationFn: () => documentApi.download(orgId, projectId, item.id),
     onMutate: () => onError(undefined),
     onError: (error) => onError(errorMessage(error)),
-    onSuccess: (blob) => {
-      const url = URL.createObjectURL(blob)
-      const link = window.document.createElement('a')
-      link.href = url
-      link.download = item.filename
-      link.click()
-      URL.revokeObjectURL(url)
-    },
+    onSuccess: (blob) => saveFile(blob, item.filename),
   })
 
   const details = [formatBytes(item.sizeBytes), item.pageCount === null ? null : `${item.pageCount} pages`]

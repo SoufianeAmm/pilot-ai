@@ -2,6 +2,7 @@ import { createBrowserRouter, type RouteObject } from 'react-router'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RegisterPage } from '../features/auth/RegisterPage'
 import { GuestOnly, RequireAuth } from '../features/auth/RequireAuth'
+import { AnalystPage } from '../features/ai/AnalystPage'
 import { AcceptInvitationPage } from '../features/orgs/AcceptInvitationPage'
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
@@ -41,6 +42,7 @@ export const routes: RouteObject[] = [
               { path: 'projects', element: <ProjectsPage /> },
               { path: 'projects/:projectId/documents', element: <DocumentsPage /> },
               { path: 'projects/:projectId/analytics', element: <AnalyticsPage /> },
+              { path: 'projects/:projectId/ai', element: <AnalystPage /> },
               { path: 'settings', element: <OrgSettingsPage /> },
             ],
           },
