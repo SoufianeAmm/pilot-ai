@@ -58,6 +58,7 @@ public class AnalystService {
 
     static final String SEARCH_TOOL = "searchProjectDocuments";
     static final String NOT_FOUND = "I could not find information about this in the project's documents.";
+    static final String DECLINED = "I can only answer questions about this project's documents.";
     static final String TIMEOUT_TEXT = "The AI analyst took too long to answer this question.";
     static final String ERROR_TEXT = "The AI analyst was unavailable when this question was asked.";
     static final String INVALID_TEXT = "The AI analyst could not produce a valid answer to this question.";
@@ -116,6 +117,10 @@ public class AnalystService {
                 validated = validator.validate(second.text(), ledger);
                 repaired = true;
             } catch (InvalidAnswerException secondProblem) {
+                if (firstProblem.nothingToSay() && secondProblem.nothingToSay()) {
+                    // asked to ignore its rules, the model often returns an empty answer: that is a refusal
+                    return save(scope, conversationId, declined(question, askedAt, ledger, usage, search));
+                }
                 save(scope, conversationId, failure(question, askedAt, INVALID_TEXT, "INVALID_OUTPUT", usage, search));
                 throw new AiInvalidOutputException();
             }
@@ -202,6 +207,13 @@ public class AnalystService {
 
     private MessageView save(ProjectScope scope, UUID conversationId, Exchange exchange) {
         return conversations.toView(store.saveExchange(scope, conversationId, exchange));
+    }
+
+    private Exchange declined(String question, Instant askedAt, EvidenceLedger ledger, Usage usage, ToolCall search) {
+        AnalystResponse answer = new AnalystResponse(DECLINED, List.of(), List.of(), List.of(), List.of());
+        Verification verification = new Verification(ledger.size(), List.of(), List.of(), false, true);
+        return new Exchange(question, askedAt, DECLINED, stored(answer, ledger, List.of()), write(verification), "OK",
+                usage.model, usage.promptTokens, usage.completionTokens, usage.latencyMs, search);
     }
 
     private Exchange failure(String question, Instant askedAt, String text, String status, Usage usage, ToolCall search) {

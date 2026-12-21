@@ -29,8 +29,20 @@ class AnswerValidator {
 
     /** The model's output cannot be used; {@link #getMessage()} says why, and goes back to the model once. */
     static class InvalidAnswerException extends Exception {
+        private final boolean nothingToSay;
+
         InvalidAnswerException(String reason) {
+            this(reason, false);
+        }
+
+        InvalidAnswerException(String reason, boolean nothingToSay) {
             super(reason);
+            this.nothingToSay = nothingToSay;
+        }
+
+        /** Well-formed JSON without a summary, evidence or risks: the model declined instead of failing. */
+        boolean nothingToSay() {
+            return nothingToSay;
         }
     }
 
@@ -66,9 +78,14 @@ class AnswerValidator {
             throw new InvalidAnswerException(violations.stream()
                     .map(v -> v.getPropertyPath() + " " + v.getMessage())
                     .sorted()
-                    .collect(Collectors.joining("; ")));
+                    .collect(Collectors.joining("; ")), isEmpty(answer));
         }
         return verifyReferences(answer, ledger);
+    }
+
+    private static boolean isEmpty(AnalystResponse answer) {
+        return (answer.summary() == null || answer.summary().isBlank())
+                && answer.evidence().isEmpty() && answer.risks().isEmpty();
     }
 
     private static ValidatedAnswer verifyReferences(AnalystResponse answer, EvidenceLedger ledger) {
