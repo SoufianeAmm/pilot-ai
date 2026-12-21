@@ -40,13 +40,22 @@ export function ProjectsPage() {
                 </p>
                 <p className="text-xs text-slate-500">{STATUS_LABELS[project.status]}</p>
               </div>
-              <Link
-                to={`${project.id}/documents`}
-                className="text-sm font-medium text-indigo-600 hover:underline"
-                aria-label={`Documents of ${project.name}`}
-              >
-                Documents
-              </Link>
+              <div className="flex gap-4">
+                <Link
+                  to={`${project.id}/analytics`}
+                  className="text-sm font-medium text-indigo-600 hover:underline"
+                  aria-label={`Analytics of ${project.name}`}
+                >
+                  Analytics
+                </Link>
+                <Link
+                  to={`${project.id}/documents`}
+                  className="text-sm font-medium text-indigo-600 hover:underline"
+                  aria-label={`Documents of ${project.name}`}
+                >
+                  Documents
+                </Link>
+              </div>
             </li>
           ))}
         </ul>

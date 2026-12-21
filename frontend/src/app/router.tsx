@@ -3,6 +3,7 @@ import { LoginPage } from '../features/auth/LoginPage'
 import { RegisterPage } from '../features/auth/RegisterPage'
 import { GuestOnly, RequireAuth } from '../features/auth/RequireAuth'
 import { AcceptInvitationPage } from '../features/orgs/AcceptInvitationPage'
+import { AnalyticsPage } from '../features/analytics/AnalyticsPage'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
 import { CreateOrganizationPage } from '../features/orgs/CreateOrganizationPage'
 import { MembersPage } from '../features/orgs/MembersPage'
@@ -39,6 +40,7 @@ export const routes: RouteObject[] = [
               { path: 'members', element: <MembersPage /> },
               { path: 'projects', element: <ProjectsPage /> },
               { path: 'projects/:projectId/documents', element: <DocumentsPage /> },
+              { path: 'projects/:projectId/analytics', element: <AnalyticsPage /> },
               { path: 'settings', element: <OrgSettingsPage /> },
             ],
           },
