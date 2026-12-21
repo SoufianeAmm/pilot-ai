@@ -246,6 +246,21 @@ class AnalystIT extends PostgresIntegrationTest {
     }
 
     @Test
+    void aSummaryCutInTheMiddleOfANameIsAskedAgain() {
+        String conversation = newConversation(owner);
+        String cut = VALID_ANSWER.replace("\"The beta ships on 15 March [DOC-1].\"", "\"The beta ships on 15 March 2\"")
+                .replace("\"The beta ships on 15 March.\"", "\"The beta ships on 15 March 2027.\"");
+        model.willReply(cut, VALID_ANSWER);
+
+        HttpResponse<String> answer = ask(owner, conversation, "When is the beta?");
+
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
+        assertThat(json(answer, "$.content")).isEqualTo("The beta ships on 15 March [DOC-1].");
+        assertThat(json(answer, "$.verification.repaired")).isEqualTo("true");
+        assertThat(model.prompts.get(1).getContents()).contains("middle of the word \"2\"");
+    }
+
+    @Test
     void twoInvalidRepliesGive502_andTheFailureIsStored() {
         String conversation = newConversation(owner);
         model.willReply("not json", "still not json");

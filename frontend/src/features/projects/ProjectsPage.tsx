@@ -42,6 +42,13 @@ export function ProjectsPage() {
               </div>
               <div className="flex gap-4">
                 <Link
+                  to={`${project.id}/ai`}
+                  className="text-sm font-medium text-indigo-600 hover:underline"
+                  aria-label={`AI analyst of ${project.name}`}
+                >
+                  AI analyst
+                </Link>
+                <Link
                   to={`${project.id}/analytics`}
                   className="text-sm font-medium text-indigo-600 hover:underline"
                   aria-label={`Analytics of ${project.name}`}
