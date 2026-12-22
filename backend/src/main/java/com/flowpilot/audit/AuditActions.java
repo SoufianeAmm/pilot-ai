@@ -38,6 +38,10 @@ public final class AuditActions {
     public static final String TASK_DEPENDENCY_ADDED = "task.dependency.added";
     public static final String TASK_DEPENDENCY_REMOVED = "task.dependency.removed";
 
+    public static final String COMMENT_ADDED = "comment.added";
+    public static final String COMMENT_EDITED = "comment.edited";
+    public static final String COMMENT_DELETED = "comment.deleted";
+
     private AuditActions() {
     }
 }
