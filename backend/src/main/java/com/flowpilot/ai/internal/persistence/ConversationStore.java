@@ -35,7 +35,7 @@ public class ConversationStore {
     /** One finished question and its answer (or failure), written in one transaction. */
     public record Exchange(String question, Instant askedAt, String answerContent, String structuredJson,
                            String verificationJson, String status, String model, Integer promptTokens,
-                           Integer completionTokens, Integer latencyMs, ToolCall toolCall) {
+                           Integer completionTokens, Integer latencyMs, List<ToolCall> toolCalls) {
     }
 
     /** A tool the analyst ran for the answer (ai_tool_invocation), with the references it returned. */
@@ -128,8 +128,7 @@ public class ConversationStore {
         insertMessage(scope, answerId, conversationId, "ASSISTANT", exchange.answerContent(), exchange.structuredJson(),
                 exchange.verificationJson(), exchange.status(), exchange.model(), exchange.promptTokens(),
                 exchange.completionTokens(), exchange.latencyMs(), answeredAt);
-        if (exchange.toolCall() != null) {
-            ToolCall tool = exchange.toolCall();
+        for (ToolCall tool : exchange.toolCalls() == null ? List.<ToolCall>of() : exchange.toolCalls()) {
             jdbc.sql("""
                     INSERT INTO ai_tool_invocation (id, org_id, message_id, tool_name, arguments, returned_refs,
                                                     authorized, duration_ms, created_at)

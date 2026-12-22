@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { saveFile } from '../../api/download'
 import { errorMessage } from '../../api/errors'
 import { documentApi } from '../documents/documentApi'
@@ -91,7 +92,7 @@ export function AnswerView({ message, orgId, projectId }: { message: Message; or
       )}
 
       {answer.uncertainties.length > 0 && (
-        <Section title="What the documents don't say">
+        <Section title="What the data doesn't say">
           <ul className="list-disc space-y-1 pl-5">
             {answer.uncertainties.map((text, index) => (
               <li key={index} className="text-sm text-slate-600">{text}</li>
@@ -105,7 +106,11 @@ export function AnswerView({ message, orgId, projectId }: { message: Message; or
           <ul className="flex flex-wrap gap-2">
             {citations.map((citation) => (
               <li key={citation.ref}>
-                <SourceButton citation={citation} orgId={orgId} projectId={projectId} />
+                {citation.kind === 'DOCUMENT' || citation.kind === undefined ? (
+                  <SourceButton citation={citation} orgId={orgId} projectId={projectId} />
+                ) : (
+                  <ProjectDataSource citation={citation} orgId={orgId} projectId={projectId} />
+                )}
               </li>
             ))}
           </ul>
@@ -139,17 +144,36 @@ function Refs({ refs, byRef }: { refs: string[]; byRef: Map<string, Citation> })
 }
 
 function sourceLabel(citation: Citation): string {
+  if (citation.kind !== 'DOCUMENT' && citation.kind !== undefined) {
+    return citation.label ? `${citation.ref} ${citation.label}` : citation.ref
+  }
+  const filename = citation.filename ?? citation.ref
   const pages = pageLabel(citation.pageFrom, citation.pageTo)
-  return pages ? `${citation.filename} ${pages}` : citation.filename
+  return pages ? `${filename} ${pages}` : filename
+}
+
+const PROJECT_PAGE: Record<string, string> = { TASK: 'tasks', MILESTONE: 'milestones', TEAM: 'analytics' }
+
+/** A task, milestone or the team workload the analyst read: links to the page where it lives. */
+function ProjectDataSource({ citation, orgId, projectId }: { citation: Citation; orgId: string; projectId: string }) {
+  const page = PROJECT_PAGE[citation.kind ?? 'TASK'] ?? 'tasks'
+  return (
+    <Link
+      to={`/orgs/${orgId}/projects/${projectId}/${page}`}
+      className="inline-block rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+    >
+      {citation.label ? `${citation.ref} · ${citation.label}` : citation.ref}
+    </Link>
+  )
 }
 
 /** Opens the cited PDF: it downloads with the user's access, like the Documents page. */
 function SourceButton({ citation, orgId, projectId }: { citation: Citation; orgId: string; projectId: string }) {
   const [problem, setProblem] = useState<string>()
   const open = useMutation({
-    mutationFn: () => documentApi.download(orgId, projectId, citation.documentId),
+    mutationFn: () => documentApi.download(orgId, projectId, citation.documentId ?? ''),
     onMutate: () => setProblem(undefined),
-    onSuccess: (blob) => saveFile(blob, citation.filename),
+    onSuccess: (blob) => saveFile(blob, citation.filename ?? `${citation.ref}.pdf`),
     onError: (error) => setProblem(errorMessage(error)),
   })
   return (

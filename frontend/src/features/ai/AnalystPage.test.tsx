@@ -39,8 +39,8 @@ const ANSWER: Message = {
     uncertainties: ['How much of it is spent is not said.'],
   },
   citations: [
-    { ref: 'DOC-1', documentId: 'd-minutes', filename: 'steering-minutes.pdf', pageFrom: 1, pageTo: 1 },
-    { ref: 'DOC-2', documentId: 'd-risks', filename: 'risk-register.pdf', pageFrom: 1, pageTo: 2 },
+    { ref: 'DOC-1', kind: 'DOCUMENT', documentId: 'd-minutes', filename: 'steering-minutes.pdf', pageFrom: 1, pageTo: 1, label: null },
+    { ref: 'DOC-2', kind: 'DOCUMENT', documentId: 'd-risks', filename: 'risk-register.pdf', pageFrom: 1, pageTo: 2, label: null },
   ],
   verification: { sourcesProvided: 3, citedRefs: ['DOC-1', 'DOC-2'], unverifiedReferences: [], hasEvidence: true, repaired: false },
 }
@@ -218,5 +218,40 @@ describe('AI analyst page', () => {
 
     await waitFor(() => expect(createUrl).toHaveBeenCalledTimes(1))
     expect(api.calls('GET /orgs/o1/projects/p1/documents/d-minutes/content')).toHaveLength(1)
+  })
+
+  it('shows tasks, milestones and the team workload the analyst read, linked to their pages', async () => {
+    const fromTools: Message = {
+      ...ANSWER,
+      id: 'a-tools',
+      content: 'ATL-3 is overdue and Beta is at risk.',
+      answer: {
+        summary: 'ATL-3 is overdue and Beta is at risk.',
+        risks: [{ title: 'Beta slips', severity: 'HIGH', explanation: 'Its payment task is late.', evidenceRefs: ['ATL-3', 'M-1'] }],
+        evidence: [
+          { ref: 'ATL-3', fact: 'Payment API is 4 days overdue.' },
+          { ref: 'TEAM', fact: 'Nadia has 27 points for a capacity of 10.' },
+        ],
+        suggestedActions: [],
+        uncertainties: [],
+      },
+      citations: [
+        { ref: 'ATL-3', kind: 'TASK', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Payment API' },
+        { ref: 'M-1', kind: 'MILESTONE', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Beta' },
+        { ref: 'TEAM', kind: 'TEAM', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Team workload' },
+      ],
+      verification: { sourcesProvided: 3, citedRefs: ['ATL-3', 'M-1', 'TEAM'], unverifiedReferences: [], hasEvidence: true, repaired: false },
+    }
+    backend({
+      [`GET ${BASE}`]: () => json([CONVERSATION]),
+      [`GET ${BASE}/c1/messages`]: () => json([question('What is at risk?'), fromTools]),
+    })
+    renderPage('/orgs/o1/projects/p1/ai?c=c1')
+
+    expect(await screen.findByRole('link', { name: 'ATL-3 · Payment API' })).toHaveAttribute('href', '/orgs/o1/projects/p1/tasks')
+    expect(screen.getByRole('link', { name: 'M-1 · Beta' })).toHaveAttribute('href', '/orgs/o1/projects/p1/milestones')
+    expect(screen.getByRole('link', { name: 'TEAM · Team workload' })).toHaveAttribute('href', '/orgs/o1/projects/p1/analytics')
+    expect(screen.getByText('[ATL-3 Payment API] [M-1 Beta]')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Open ATL-3/ })).not.toBeInTheDocument()
   })
 })

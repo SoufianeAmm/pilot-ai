@@ -2,11 +2,13 @@ package com.flowpilot.ai.internal.application;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +36,7 @@ import com.flowpilot.documents.KnowledgePassage;
 import com.flowpilot.projects.ProjectPermission;
 import com.flowpilot.projects.ProjectScope;
 import com.flowpilot.shared.web.ApiException;
+import com.flowpilot.tasks.TaskQueries;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -44,10 +47,12 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>the caller holds a {@link ProjectScope} with AI_ASK; the project is never chosen by the model;</li>
  *   <li>the project's documents are searched through the documents module ({@link KnowledgeApi}),
  *       restricted to that scope, and every passage is registered in an {@link EvidenceLedger};</li>
+ *   <li>the model picks the project-data tools the question needs ({@link ProjectAnalystTools}: overdue
+ *       and blocked tasks, milestones, workload, all bound to that scope); their results join the ledger;</li>
  *   <li>the model answers in the {@link AnalystResponse} JSON shape through the {@link AiGateway};
  *       an invalid reply gets exactly one repair attempt;</li>
  *   <li>references not in the ledger are removed and reported (unverifiedReferences);</li>
- *   <li>the question, the answer and the search are stored together.</li>
+ *   <li>the question, the answer and every tool that ran (search included) are stored together.</li>
  * </ol>
  * Deliberately not transactional: no database connection is held while the model thinks.
  */
@@ -57,8 +62,8 @@ public class AnalystService {
     private static final Logger log = LoggerFactory.getLogger(AnalystService.class);
 
     static final String SEARCH_TOOL = "searchProjectDocuments";
-    static final String NOT_FOUND = "I could not find information about this in the project's documents.";
-    static final String DECLINED = "I can only answer questions about this project's documents.";
+    static final String NOT_FOUND = "I could not find information about this in the project's documents or data.";
+    static final String DECLINED = "I can only answer questions about this project's documents and data.";
     static final String TIMEOUT_TEXT = "The AI analyst took too long to answer this question.";
     static final String ERROR_TEXT = "The AI analyst was unavailable when this question was asked.";
     static final String INVALID_TEXT = "The AI analyst could not produce a valid answer to this question.";
@@ -66,6 +71,7 @@ public class AnalystService {
     private final ConversationService conversations;
     private final ConversationStore store;
     private final KnowledgeApi knowledge;
+    private final TaskQueries tasks;
     private final AiGateway gateway;
     private final AnswerValidator validator;
     private final JsonMapper json;
@@ -73,11 +79,12 @@ public class AnalystService {
     private final Clock clock;
 
     AnalystService(ConversationService conversations, ConversationStore store, KnowledgeApi knowledge,
-                   AiGateway gateway, AnswerValidator validator, JsonMapper json, AiProperties properties,
-                   Clock clock) {
+                   TaskQueries tasks, AiGateway gateway, AnswerValidator validator, JsonMapper json,
+                   AiProperties properties, Clock clock) {
         this.conversations = conversations;
         this.store = store;
         this.knowledge = knowledge;
+        this.tasks = tasks;
         this.gateway = gateway;
         this.validator = validator;
         this.json = json;
@@ -93,35 +100,48 @@ public class AnalystService {
         List<Turn> history = history(scope, conversationId);
 
         EvidenceLedger ledger = new EvidenceLedger();
-        ToolCall search = searchDocuments(scope, question, ledger);
+        List<ToolCall> toolCalls = new ArrayList<>();
+        toolCalls.add(searchDocuments(scope, question, ledger));
+        Usage usage = new Usage();
+        if (properties.toolsEnabled()) {
+            ProjectAnalystTools tools = new ProjectAnalystTools(scope, tasks, LocalDate.now(clock), ledger, json,
+                    properties.maxToolCalls(), properties.toolRowLimit());
+            List<Message> selection = PromptBuilder.toolSelection(history, question);
+            ModelReply chosen = call(scope, conversationId, question, askedAt, toolCalls, usage,
+                    () -> gateway.completeWithTools(selection, tools.callbacks()));
+            tools.execute(chosen.toolRequests());
+            toolCalls.addAll(tools.calls());
+        }
         if (ledger.isEmpty()) {
             AnalystResponse answer = new AnalystResponse(NOT_FOUND, List.of(), List.of(), List.of(),
-                    List.of("No document of this project matches the question."));
+                    List.of("No document or project data matches the question."));
             Verification verification = new Verification(0, List.of(), List.of(), false, false);
             return save(scope, conversationId, new Exchange(question, askedAt, NOT_FOUND,
-                    stored(answer, ledger, List.of()), write(verification), "OK", null, null, null, 0, search));
+                    stored(answer, ledger, List.of()), write(verification), "OK", usage.model, usage.promptTokens,
+                    usage.completionTokens, usage.latencyMs, toolCalls));
         }
 
         List<Message> prompt = PromptBuilder.build(history, question, ledger, properties.maxPassageChars());
-        Usage usage = new Usage();
-        ModelReply first = call(scope, conversationId, question, askedAt, search, prompt, usage);
+        ModelReply first = call(scope, conversationId, question, askedAt, toolCalls, usage,
+                () -> gateway.complete(prompt, ResponseSchema.JSON));
         ValidatedAnswer validated;
         boolean repaired = false;
         try {
             validated = validator.validate(first.text(), ledger);
         } catch (InvalidAnswerException firstProblem) {
             log.info("AI answer invalid, asking the model to repair it: {}", firstProblem.getMessage());
-            ModelReply second = call(scope, conversationId, question, askedAt, search,
-                    PromptBuilder.repair(prompt, first.text(), firstProblem.getMessage()), usage);
+            List<Message> repair = PromptBuilder.repair(prompt, first.text(), firstProblem.getMessage());
+            ModelReply second = call(scope, conversationId, question, askedAt, toolCalls, usage,
+                    () -> gateway.complete(repair, ResponseSchema.JSON));
             try {
                 validated = validator.validate(second.text(), ledger);
                 repaired = true;
             } catch (InvalidAnswerException secondProblem) {
                 if (firstProblem.nothingToSay() && secondProblem.nothingToSay()) {
                     // asked to ignore its rules, the model often returns an empty answer: that is a refusal
-                    return save(scope, conversationId, declined(question, askedAt, ledger, usage, search));
+                    return save(scope, conversationId, declined(question, askedAt, ledger, usage, toolCalls));
                 }
-                save(scope, conversationId, failure(question, askedAt, INVALID_TEXT, "INVALID_OUTPUT", usage, search));
+                save(scope, conversationId, failure(question, askedAt, INVALID_TEXT, "INVALID_OUTPUT", usage, toolCalls));
                 throw new AiInvalidOutputException();
             }
         }
@@ -131,21 +151,21 @@ public class AnalystService {
         AnalystResponse answer = validated.answer();
         return save(scope, conversationId, new Exchange(question, askedAt, answer.summary(),
                 stored(answer, ledger, validated.citedRefs()), write(verification), "OK", usage.model,
-                usage.promptTokens, usage.completionTokens, usage.latencyMs, search));
+                usage.promptTokens, usage.completionTokens, usage.latencyMs, toolCalls));
     }
 
     /** Calls the model; a timeout or outage is stored as the answer before the error goes to the client. */
     private ModelReply call(ProjectScope scope, UUID conversationId, String question, Instant askedAt,
-                            ToolCall search, List<Message> prompt, Usage usage) {
+                            List<ToolCall> toolCalls, Usage usage, Supplier<ModelReply> model) {
         try {
-            ModelReply reply = gateway.complete(prompt, ResponseSchema.JSON);
+            ModelReply reply = model.get();
             usage.add(reply);
             return reply;
         } catch (AiTimeoutException e) {
-            save(scope, conversationId, failure(question, askedAt, TIMEOUT_TEXT, "TIMEOUT", usage, search));
+            save(scope, conversationId, failure(question, askedAt, TIMEOUT_TEXT, "TIMEOUT", usage, toolCalls));
             throw e;
         } catch (AiUnavailableException e) {
-            save(scope, conversationId, failure(question, askedAt, ERROR_TEXT, "ERROR", usage, search));
+            save(scope, conversationId, failure(question, askedAt, ERROR_TEXT, "ERROR", usage, toolCalls));
             throw e;
         }
         // AiBusyException is not stored: nothing was attempted, the client simply retries.
@@ -159,8 +179,8 @@ public class AnalystService {
         } catch (ApiException e) {
             throw e;
         } catch (RuntimeException e) {
-            // the search needs the embedding model: if it is down, so is the analyst
-            log.warn("Document search failed: {}", e.getClass().getSimpleName());
+            // the toolCalls needs the embedding model: if it is down, so is the analyst
+            log.warn("Document toolCalls failed: {}", e.getClass().getSimpleName());
             throw new AiUnavailableException(java.time.Duration.ofSeconds(30));
         }
         passages.stream().filter(p -> p.score() >= properties.minRelevance()).forEach(ledger::addPassage);
@@ -209,16 +229,16 @@ public class AnalystService {
         return conversations.toView(store.saveExchange(scope, conversationId, exchange));
     }
 
-    private Exchange declined(String question, Instant askedAt, EvidenceLedger ledger, Usage usage, ToolCall search) {
+    private Exchange declined(String question, Instant askedAt, EvidenceLedger ledger, Usage usage, List<ToolCall> toolCalls) {
         AnalystResponse answer = new AnalystResponse(DECLINED, List.of(), List.of(), List.of(), List.of());
         Verification verification = new Verification(ledger.size(), List.of(), List.of(), false, true);
         return new Exchange(question, askedAt, DECLINED, stored(answer, ledger, List.of()), write(verification), "OK",
-                usage.model, usage.promptTokens, usage.completionTokens, usage.latencyMs, search);
+                usage.model, usage.promptTokens, usage.completionTokens, usage.latencyMs, toolCalls);
     }
 
-    private Exchange failure(String question, Instant askedAt, String text, String status, Usage usage, ToolCall search) {
+    private Exchange failure(String question, Instant askedAt, String text, String status, Usage usage, List<ToolCall> toolCalls) {
         return new Exchange(question, askedAt, text, null, null, status, usage.model, usage.promptTokens,
-                usage.completionTokens, usage.latencyMs, search);
+                usage.completionTokens, usage.latencyMs, toolCalls);
     }
 
     private String stored(AnalystResponse answer, EvidenceLedger ledger, List<String> citedRefs) {
@@ -229,7 +249,7 @@ public class AnalystService {
         return json.writeValueAsString(value);
     }
 
-    /** Model cost summed over the first call and the repair call, if any. */
+    /** Model cost summed over the tool-selection call, the answer and the repair call, if any. */
     private static final class Usage {
         private String model;
         private Integer promptTokens;
