@@ -18,6 +18,15 @@ public final class TaskEvents {
     public record TaskCreatedEvent(UUID orgId, UUID projectId, UUID taskId, int number, UUID reporterId) {
     }
 
+    /**
+     * A task got a new assignee — either at creation or through an update that changes the assignee.
+     * Never published when the assignee is cleared or stays the same. Listeners: {@code
+     * notifications} tells the assignee they own the task now.
+     */
+    public record TaskAssignedEvent(UUID orgId, UUID projectId, UUID taskId, int number,
+                                    UUID assigneeId, UUID assignedBy) {
+    }
+
     public record TaskStatusChangedEvent(UUID orgId, UUID projectId, UUID taskId,
                                           String oldStatus, String newStatus, UUID changedBy) {
     }

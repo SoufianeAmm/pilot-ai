@@ -5,12 +5,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.flowpilot.audit.AuditActions;
 import com.flowpilot.audit.AuditEvent;
 import com.flowpilot.audit.AuditTrail;
+import com.flowpilot.collaboration.CollaborationEvents.CommentAddedEvent;
 import com.flowpilot.collaboration.internal.domain.TaskComment;
 import com.flowpilot.collaboration.internal.persistence.TaskCommentRepository;
 import com.flowpilot.identity.IdentityApi;
@@ -36,14 +38,16 @@ public class CommentService {
     private final TaskQueries taskQueries;
     private final IdentityApi identity;
     private final AuditTrail audit;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     public CommentService(TaskCommentRepository comments, TaskQueries taskQueries, IdentityApi identity,
-                          AuditTrail audit, Clock clock) {
+                          AuditTrail audit, ApplicationEventPublisher events, Clock clock) {
         this.comments = comments;
         this.taskQueries = taskQueries;
         this.identity = identity;
         this.audit = audit;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -53,6 +57,8 @@ public class CommentService {
         TaskComment comment = new TaskComment(Ids.newId(), scope.orgId(), taskId, scope.userId(), body,
                 clock.instant());
         comments.saveAndFlush(comment);
+        events.publishEvent(new CommentAddedEvent(scope.orgId(), scope.projectId(), taskId, comment.getId(),
+                scope.userId()));
         audit.record(AuditEvent.success(AuditActions.COMMENT_ADDED, scope.orgId(), scope.userId())
                 .withTarget("comment", comment.getId()));
         return viewOf(comment);

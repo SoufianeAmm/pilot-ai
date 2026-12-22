@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Outlet } from 'react-router'
 import { Button } from '../components/form'
 import { useAuth } from '../features/auth/authContext'
+import { NotificationsMenu } from '../features/notifications/NotificationsMenu'
 import { OrgSwitcher } from '../features/orgs/OrgSwitcher'
 
 export function AppLayout() {
@@ -38,6 +39,7 @@ function AccountMenu() {
 
   return (
     <div className="flex min-w-0 items-center gap-3">
+      <NotificationsMenu />
       <OrgSwitcher />
       <div className="hidden min-w-0 text-right sm:block">
         <p className="truncate text-sm font-medium">{state.user.displayName}</p>

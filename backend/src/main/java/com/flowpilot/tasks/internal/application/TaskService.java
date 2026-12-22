@@ -22,6 +22,7 @@ import com.flowpilot.projects.ProjectQueries;
 import com.flowpilot.projects.ProjectScope;
 import com.flowpilot.shared.id.Ids;
 import com.flowpilot.shared.web.ApiException;
+import com.flowpilot.tasks.TaskEvents.TaskAssignedEvent;
 import com.flowpilot.tasks.TaskEvents.TaskCreatedEvent;
 import com.flowpilot.tasks.TaskEvents.TaskDeletedEvent;
 import com.flowpilot.tasks.TaskEvents.TaskStatusChangedEvent;
@@ -79,6 +80,10 @@ public class TaskService {
                 .withTarget("task", task.getId()));
         events.publishEvent(new TaskCreatedEvent(scope.orgId(), scope.projectId(), task.getId(),
                 task.getNumber(), scope.userId()));
+        if (assigneeId != null) {
+            events.publishEvent(new TaskAssignedEvent(scope.orgId(), scope.projectId(), task.getId(),
+                    task.getNumber(), assigneeId, scope.userId()));
+        }
         String key = projectQueries.keyOf(scope.orgId(), scope.projectId()) + "-" + task.getNumber();
         return new TaskView(task, key, false, isOverdue(task));
     }
@@ -112,6 +117,7 @@ public class TaskService {
         if (!Objects.equals(task.getVersion(), expectedVersion)) {
             throw ApiException.conflict("The task was changed by someone else. Reload and try again.");
         }
+        UUID previousAssignee = task.getAssigneeId();
         if (!clearAssignee) {
             validateAssignee(scope, assigneeId);
         }
@@ -130,6 +136,10 @@ public class TaskService {
             task.clearDueDate();
         }
         tasks.flush();
+        if (!clearAssignee && assigneeId != null && !assigneeId.equals(previousAssignee)) {
+            events.publishEvent(new TaskAssignedEvent(scope.orgId(), scope.projectId(), taskId,
+                    task.getNumber(), assigneeId, scope.userId()));
+        }
         audit.record(AuditEvent.success(AuditActions.TASK_UPDATED, scope.orgId(), scope.userId())
                 .withTarget("task", taskId));
         String key = projectQueries.keyOf(scope.orgId(), scope.projectId()) + "-" + task.getNumber();
