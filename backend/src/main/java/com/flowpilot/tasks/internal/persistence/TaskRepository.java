@@ -27,6 +27,12 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
     Optional<Task> findByIdAndProjectIdAndOrgIdAndDeletedAtIsNull(UUID id, UUID projectId, UUID orgId);
 
     /**
+     * Project- and tenant-scoped lookup <em>including</em> soft-deleted tasks, for read-side
+     * summaries of past events (see {@code TaskQueries#findTaskSummary}). Not for writes.
+     */
+    Optional<Task> findByIdAndProjectIdAndOrgId(UUID id, UUID projectId, UUID orgId);
+
+    /**
      * Paginated task list with optional filters. Each {@code :param is null or ...} clause is a
      * no-op when the filter is null, so callers pass null for "don't filter on this field".
      */
