@@ -5,6 +5,7 @@ import { errorMessage, isNotFound } from '../../api/errors'
 import { Button, FormAlert, SuccessNote } from '../../components/form'
 import { useCurrentOrg } from '../orgs/orgContext'
 import { useProject } from '../projects/queries'
+import { RiskExplanationPanel } from '../ai/RiskExplanationPanel'
 import { analyticsApi, type Summary, type Trend, type Workload } from './analyticsApi'
 import {
   BAND_CLASSES, BAND_LABEL, FACTOR_LABEL, loadRatio, penaltyLabel, percent, shortDate,
@@ -43,10 +44,11 @@ export function AnalyticsPage() {
         </Link>
         <h2 className="mt-1 text-xl font-semibold">{project.data.name} · Analytics</h2>
         <p className="text-sm text-slate-500">
-          Every figure here is calculated from the project data, not written by the AI.
+          Every figure here is calculated from the project data. Only the AI risk explanation is written by the AI.
         </p>
       </div>
       <SummarySection orgId={org.id} projectId={projectId} />
+      <RiskExplanationPanel orgId={org.id} projectId={projectId} />
       <WorkloadSection orgId={org.id} projectId={projectId} />
       <TrendSection orgId={org.id} projectId={projectId} />
     </div>

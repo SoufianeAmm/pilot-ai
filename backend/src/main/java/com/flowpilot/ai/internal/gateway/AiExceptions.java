@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 
 import com.flowpilot.shared.web.ApiException;
 import com.flowpilot.shared.web.ProblemTypes;
+import com.flowpilot.shared.web.RateLimitedException;
 import com.flowpilot.shared.web.RetryLaterException;
 
 /** The ways a model call can fail, each mapped to the HTTP answer the architecture specifies. */
@@ -43,6 +44,14 @@ public final class AiExceptions {
         public AiInvalidOutputException() {
             super(HttpStatus.BAD_GATEWAY, ProblemTypes.BAD_GATEWAY, "AI answer invalid",
                     "The AI analyst could not produce a valid answer. Try rephrasing the question.");
+        }
+    }
+
+    /** 429: this user asked too many questions in the last minute (backlog D6). */
+    public static class AiQuotaExceededException extends RateLimitedException {
+        public AiQuotaExceededException(Duration retryAfter, int perMinute) {
+            super("You can ask the AI analyst " + perMinute + " questions per minute. Try again in "
+                    + retryAfter.toSeconds() + " s.", retryAfter);
         }
     }
 }

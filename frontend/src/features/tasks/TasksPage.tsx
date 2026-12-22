@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { errorMessage, isConflict, isNotFound } from '../../api/errors'
 import { ApiError } from '../../api/client'
 import { Badge } from '../../components/Badge'
@@ -21,7 +21,7 @@ import {
   statusOptions,
 } from './taskFormat'
 import { taskApi, type Task, type TaskFilters, type TaskPriority, type TaskStatus } from './taskApi'
-import { taskKeys, useTasks } from './queries'
+import { taskKeys, useTask, useTasks } from './queries'
 import { useProjectPermissions } from './useProjectRole'
 
 type ViewMode = 'list' | 'board'
@@ -41,6 +41,21 @@ export function TasksPage() {
   const [creating, setCreating] = useState(false)
   const [selected, setSelected] = useState<Task | null>(null)
   const [actionError, setActionError] = useState<string | undefined>()
+
+  // ?task=<id> opens that task directly (links from the AI analyst's sources)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const linkedTaskId = searchParams.get('task')
+  const linkedTask = useTask(org.id, projectId, linkedTaskId)
+  const opened = selected ?? (linkedTaskId ? linkedTask.data ?? null : null)
+  const closeTask = () => {
+    setSelected(null)
+    if (linkedTaskId) {
+      setSearchParams((params) => {
+        params.delete('task')
+        return params
+      })
+    }
+  }
 
   const filters: TaskFilters = {
     status: (statusFilter || undefined) as TaskStatus | undefined,
@@ -77,7 +92,7 @@ export function TasksPage() {
   const removeTask = useMutation({
     mutationFn: (task: Task) => taskApi.remove(org.id, projectId, task.id),
     onSuccess: () => {
-      setSelected(null)
+      closeTask()
       return invalidateTasks()
     },
     onError: (error) => setActionError(errorMessage(error)),
@@ -132,6 +147,9 @@ export function TasksPage() {
       )}
 
       {actionError && <FormAlert>{actionError}</FormAlert>}
+      {linkedTaskId && linkedTask.isError && (
+        <FormAlert>The linked task no longer exists, or you can't see it.</FormAlert>
+      )}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-3">
@@ -200,20 +218,20 @@ export function TasksPage() {
         />
       )}
 
-      {selected && (
+      {opened && (
         <TaskDetail
-          task={selected}
+          task={opened}
           orgId={org.id}
           projectId={projectId}
           members={permissions.members}
           milestones={milestones.data ?? []}
           canEdit={permissions.canEditTasks}
-          onStatusChange={(status) => changeStatus.mutate({ task: selected, status })}
+          onStatusChange={(status) => changeStatus.mutate({ task: opened, status })}
           statusPending={changeStatus.isPending}
           onUpdated={setSelected}
-          onDeleted={() => removeTask.mutate(selected)}
+          onDeleted={() => removeTask.mutate(opened)}
           deletePending={removeTask.isPending}
-          onClose={() => setSelected(null)}
+          onClose={closeTask}
         />
       )}
 

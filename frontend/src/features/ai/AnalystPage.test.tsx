@@ -153,6 +153,23 @@ describe('AI analyst page', () => {
     expect(screen.getByLabelText('Your question')).toHaveValue('What is the budget?')
   })
 
+  it('explains the per-minute question limit and keeps the question', async () => {
+    backend({
+      [`GET ${BASE}`]: () => json([CONVERSATION]),
+      [`GET ${BASE}/c1/messages`]: () => json([]),
+      [`POST ${BASE}/c1/messages`]: () => problem(429,
+        'You can ask the AI analyst 10 questions per minute. Try again in 12 s.', {}, { 'Retry-After': '12' }),
+    })
+    renderPage('/orgs/o1/projects/p1/ai?c=c1')
+    const user = userEvent.setup()
+
+    await user.type(await screen.findByLabelText('Your question'), 'And now?')
+    await user.click(screen.getByRole('button', { name: 'Ask' }))
+
+    expect(await screen.findByText('You can ask the AI analyst 10 questions per minute. Try again in 12 s.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Your question')).toHaveValue('And now?')
+  })
+
   it('shows a stored timeout as such, and flags references the AI invented', async () => {
     const invented: Message = { ...ANSWER, id: 'a2',
       verification: { ...ANSWER.verification!, unverifiedReferences: ['DOC-9'] } }
@@ -231,16 +248,18 @@ describe('AI analyst page', () => {
         evidence: [
           { ref: 'ATL-3', fact: 'Payment API is 4 days overdue.' },
           { ref: 'TEAM', fact: 'Nadia has 27 points for a capacity of 10.' },
+          { ref: 'ACTIVITY', fact: 'Nothing was completed this week.' },
         ],
         suggestedActions: [],
         uncertainties: [],
       },
       citations: [
-        { ref: 'ATL-3', kind: 'TASK', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Payment API' },
+        { ref: 'ATL-3', kind: 'TASK', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Payment API', taskId: 't-3' },
         { ref: 'M-1', kind: 'MILESTONE', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Beta' },
         { ref: 'TEAM', kind: 'TEAM', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Team workload' },
+        { ref: 'ACTIVITY', kind: 'ACTIVITY', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Recent activity' },
       ],
-      verification: { sourcesProvided: 3, citedRefs: ['ATL-3', 'M-1', 'TEAM'], unverifiedReferences: [], hasEvidence: true, repaired: false },
+      verification: { sourcesProvided: 3, citedRefs: ['ATL-3', 'M-1', 'TEAM', 'ACTIVITY'], unverifiedReferences: [], hasEvidence: true, repaired: false },
     }
     backend({
       [`GET ${BASE}`]: () => json([CONVERSATION]),
@@ -248,9 +267,10 @@ describe('AI analyst page', () => {
     })
     renderPage('/orgs/o1/projects/p1/ai?c=c1')
 
-    expect(await screen.findByRole('link', { name: 'ATL-3 · Payment API' })).toHaveAttribute('href', '/orgs/o1/projects/p1/tasks')
+    expect(await screen.findByRole('link', { name: 'ATL-3 · Payment API' })).toHaveAttribute('href', '/orgs/o1/projects/p1/tasks?task=t-3')
     expect(screen.getByRole('link', { name: 'M-1 · Beta' })).toHaveAttribute('href', '/orgs/o1/projects/p1/milestones')
     expect(screen.getByRole('link', { name: 'TEAM · Team workload' })).toHaveAttribute('href', '/orgs/o1/projects/p1/analytics')
+    expect(screen.getByRole('link', { name: 'ACTIVITY · Recent activity' })).toHaveAttribute('href', '/orgs/o1/projects/p1/activity')
     expect(screen.getByText('[ATL-3 Payment API] [M-1 Beta]')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Open ATL-3/ })).not.toBeInTheDocument()
   })

@@ -1,6 +1,7 @@
 package com.flowpilot.ai.internal.application;
 
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -18,12 +19,15 @@ import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 
 import com.flowpilot.ai.internal.gateway.ModelReply.ToolRequest;
 import com.flowpilot.ai.internal.persistence.ConversationStore.ToolCall;
+import com.flowpilot.collaboration.ActivityQueries;
+import com.flowpilot.collaboration.ActivityQueries.RecentActivity;
 import com.flowpilot.projects.ProjectScope;
 import com.flowpilot.tasks.TaskQueries;
 import com.flowpilot.tasks.TaskQueries.BlockedTask;
 import com.flowpilot.tasks.TaskQueries.MemberWorkload;
 import com.flowpilot.tasks.TaskQueries.MilestoneProgress;
 import com.flowpilot.tasks.TaskQueries.OverdueTask;
+import com.flowpilot.tasks.TaskQueries.ProjectOverview;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -46,6 +50,7 @@ public final class ProjectAnalystTools {
 
     private final ProjectScope scope;
     private final TaskQueries tasks;
+    private final ActivityQueries activity;
     private final LocalDate today;
     private final EvidenceLedger ledger;
     private final JsonMapper json;
@@ -54,10 +59,11 @@ public final class ProjectAnalystTools {
     private final List<ToolCall> calls = new ArrayList<>();
     private final Set<String> called = new LinkedHashSet<>();
 
-    ProjectAnalystTools(ProjectScope scope, TaskQueries tasks, LocalDate today, EvidenceLedger ledger,
-                        JsonMapper json, int maxCalls, int rowLimit) {
+    ProjectAnalystTools(ProjectScope scope, TaskQueries tasks, ActivityQueries activity, LocalDate today,
+                        EvidenceLedger ledger, JsonMapper json, int maxCalls, int rowLimit) {
         this.scope = scope;
         this.tasks = tasks;
+        this.activity = activity;
         this.today = today;
         this.ledger = ledger;
         this.json = json;
@@ -107,7 +113,7 @@ public final class ProjectAnalystTools {
             List<OverdueTask> rows = tasks.findOverdue(scope, today, max);
             List<String> lines = new ArrayList<>();
             for (OverdueTask t : rows) {
-                ledger.addRecord(t.key(), "TASK", t.title());
+                ledger.addRecord(t.key(), "TASK", t.title(), t.id());
                 lines.add(t.key() + " | " + text(t.title()) + " | status " + t.status() + " | priority " + t.priority()
                         + " | due " + t.dueDate() + " (" + t.daysOverdue() + " days overdue) | assignee "
                         + person(t.assigneeName()) + points(t.estimatePoints()));
@@ -125,7 +131,7 @@ public final class ProjectAnalystTools {
             List<BlockedTask> rows = tasks.findBlocked(scope, max);
             List<String> lines = new ArrayList<>();
             for (BlockedTask t : rows) {
-                ledger.addRecord(t.key(), "TASK", t.title());
+                ledger.addRecord(t.key(), "TASK", t.title(), t.id());
                 t.blockedByKeys().forEach(blocker -> ledger.addRecord(blocker, "TASK", null));
                 lines.add(t.key() + " | " + text(t.title()) + " | status " + t.status() + " | priority " + t.priority()
                         + " | due " + (t.dueDate() == null ? "not set" : t.dueDate()) + " | assignee "
@@ -169,6 +175,53 @@ public final class ProjectAnalystTools {
                         + w.overdueTasks() + " overdue" + (w.userId() == null ? "" : " | " + capacity));
             }
             return lines.isEmpty() ? List.of("TEAM | No open task in this project.") : lines;
+        });
+    }
+
+    @Tool(name = "getProjectOverview", description = """
+            This project's name, status, start and target dates, and its task counts (to do, in progress,
+            in review, done, overdue, blocked) and open milestones. Use for general questions about the
+            project, its progress, its deadline or how it is going.""")
+    public String getProjectOverview() {
+        return run("getProjectOverview", Map.of(), () -> {
+            ProjectOverview p = tasks.overview(scope, today);
+            ledger.addRecord("PROJECT", "PROJECT", "Project overview");
+            List<String> lines = new ArrayList<>();
+            lines.add("PROJECT | " + p.key() + " " + text(p.name()) + " | status " + p.status() + " | start "
+                    + (p.startDate() == null ? "not set" : p.startDate()) + " | target date "
+                    + (p.targetDate() == null ? "not set" : p.targetDate()
+                    + (p.targetDate().isBefore(today) ? " (passed)" : "")));
+            lines.add("PROJECT | tasks: " + p.todoTasks() + " to do, " + p.inProgressTasks() + " in progress, "
+                    + p.inReviewTasks() + " in review, " + p.doneTasks() + " done, " + p.cancelledTasks()
+                    + " cancelled | " + p.openPoints() + " open points | " + p.overdueTasks() + " overdue, "
+                    + p.blockedTasks() + " blocked | " + p.openMilestones() + " open milestones");
+            if (p.description() != null && !p.description().isBlank()) {
+                lines.add("PROJECT | description: " + text(p.description()));
+            }
+            return lines;
+        });
+    }
+
+    @Tool(name = "getRecentProjectActivity", description = """
+            What happened recently in this project: tasks created, moved, completed or deleted, milestones
+            completed, members added or removed, newest first. Use for questions about recent changes,
+            what the team did, or progress this week.""")
+    public String getRecentProjectActivity(
+            @ToolParam(required = false, description = "how many days back, 1 to 30 (default 7)") Integer days,
+            @ToolParam(required = false, description = "maximum number of events") Integer limit) {
+        int back = days == null || days < 1 ? 7 : Math.min(days, 30);
+        int max = limit(limit);
+        return run("getRecentProjectActivity", Map.of("days", back, "limit", max), () -> {
+            List<RecentActivity> rows = activity.recent(scope,
+                    today.minusDays(back).atStartOfDay(ZoneOffset.UTC).toInstant(), max);
+            ledger.addRecord("ACTIVITY", "ACTIVITY", "Recent activity");
+            List<String> lines = new ArrayList<>();
+            for (RecentActivity a : rows) {
+                lines.add("ACTIVITY | " + a.createdAt().atZone(ZoneOffset.UTC).toLocalDate() + " | " + a.type()
+                        + " | " + text(a.summary()));
+            }
+            return lines.isEmpty() ? List.of("ACTIVITY | Nothing happened in this project in the last " + back
+                    + " days.") : lines;
         });
     }
 

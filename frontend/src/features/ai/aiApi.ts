@@ -12,11 +12,12 @@ export interface AnalystAnswer {
   uncertainties: string[]
 }
 
-export type CitationKind = 'DOCUMENT' | 'TASK' | 'MILESTONE' | 'TEAM'
+export type CitationKind = 'DOCUMENT' | 'TASK' | 'MILESTONE' | 'TEAM' | 'PROJECT' | 'ACTIVITY'
 
 /**
  * Where a reference points to: a document passage (DOC-1), or project data the analyst read through
- * its tools: a task (ATL-3), a milestone (M-2) or the team workload (TEAM).
+ * its tools: a task (ATL-3), a milestone (M-2), the team workload (TEAM), the project overview
+ * (PROJECT) or recent activity (ACTIVITY).
  */
 export interface Citation {
   ref: string
@@ -28,6 +29,8 @@ export interface Citation {
   pageTo: number | null
   /** Task title or milestone name, for project data. */
   label: string | null
+  /** The cited task, so its link can open it. Absent in older answers. */
+  taskId?: string | null
 }
 
 export interface Verification {

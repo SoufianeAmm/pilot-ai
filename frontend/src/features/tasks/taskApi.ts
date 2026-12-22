@@ -74,6 +74,9 @@ export const taskApi = {
   list: (orgId: string, projectId: string, filters: TaskFilters, page: number, signal?: AbortSignal) =>
     apiGet<Page<Task>>(`${base(orgId, projectId)}/tasks${listQuery(filters, page)}`, signal),
 
+  get: (orgId: string, projectId: string, taskId: string, signal?: AbortSignal) =>
+    apiGet<Task>(`${base(orgId, projectId)}/tasks/${taskId}`, signal),
+
   create: (
     orgId: string,
     projectId: string,

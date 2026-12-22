@@ -470,7 +470,7 @@ class AnalystIT extends PostgresIntegrationTest {
 
     @Test
     void theModelReadsOverdueTasks_andTheirKeysAreVerifiedCitations() {
-        createTask(projectPath(), """
+        String paymentId = createTask(projectPath(), """
                 "title":"Payment API","priority":"HIGH","dueDate":"%s","estimatePoints":5,"assigneeId":"%s"
                 """.formatted(daysAgo(5), owner.id()));
         createTask(projectPath(), """
@@ -492,6 +492,7 @@ class AnalystIT extends PostgresIntegrationTest {
         assertThat(json(answer, "$.verification.unverifiedReferences")).contains("FP-77");
         assertThat(json(answer, "$.citations[?(@.ref == 'FP-1')].kind")).contains("TASK");
         assertThat(json(answer, "$.citations[?(@.ref == 'FP-1')].label")).contains("Payment API");
+        assertThat(json(answer, "$.citations[?(@.ref == 'FP-1')].taskId")).contains(paymentId);
         String prompt = lastAnswerPrompt();
         assertThat(prompt).contains("<data tool=\"getOverdueTasks\"")
                 .contains("FP-1 | \"Payment API\" | status TODO | priority HIGH")
@@ -593,12 +594,70 @@ class AnalystIT extends PostgresIntegrationTest {
 
         var options = (ToolCallingChatOptions) model.toolPrompts.getFirst().getOptions();
         assertThat(options.getToolCallbacks()).extracting(tool -> tool.getToolDefinition().name())
-                .containsExactlyInAnyOrder("getOverdueTasks", "getBlockedTasks", "getMilestoneStatus", "getTeamWorkload");
+                .containsExactlyInAnyOrder("getOverdueTasks", "getBlockedTasks", "getMilestoneStatus", "getTeamWorkload",
+                        "getProjectOverview", "getRecentProjectActivity");
         // the only parameter any tool has is an optional limit: nothing names an organization or a project
         assertThat(options.getToolCallbacks()).allSatisfy(tool -> {
             String parameters = JsonPath.read(tool.getToolDefinition().inputSchema(), "$.properties").toString();
             assertThat(parameters).doesNotContainIgnoringCase("org").doesNotContainIgnoringCase("project")
                     .doesNotContainIgnoringCase("user");
         });
+    }
+
+    @Test
+    void theProjectOverviewAndRecentActivityAreCitableProjectData() {
+        createTask(projectPath(), """
+                "title":"Payment API","dueDate":"%s","estimatePoints":5
+                """.formatted(daysAgo(3)));
+        String conversation = newConversation(owner);
+        model.willCallTool("getProjectOverview", "{}");
+        model.willCallTool("getRecentProjectActivity", "{\"days\":7}");
+        model.willReply("""
+                {"evidence": [{"ref": "PROJECT", "fact": "FlowPilot has 1 task to do, overdue."},
+                              {"ref": "ACTIVITY", "fact": "Payment API was created this week."}],
+                 "risks": [], "suggestedActions": [], "uncertainties": [],
+                 "summary": "The project has just started."}
+                """);
+
+        HttpResponse<String> answer = ask(owner, conversation, "How is the project going?");
+
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
+        String prompt = lastAnswerPrompt();
+        assertThat(prompt).contains("<data tool=\"getProjectOverview\"")
+                .contains("PROJECT | FP \"FlowPilot\" | status ")
+                .contains("PROJECT | tasks: 1 to do, 0 in progress, 0 in review, 0 done, 0 cancelled | 5 open points"
+                        + " | 1 overdue, 0 blocked | 0 open milestones")
+                .contains("<data tool=\"getRecentProjectActivity\"")
+                .contains("| TASK_CREATED |").contains("Payment API");
+        assertThat(json(answer, "$.verification.citedRefs")).contains("PROJECT").contains("ACTIVITY");
+        assertThat(json(answer, "$.citations[?(@.ref == 'PROJECT')].kind")).contains("PROJECT");
+        assertThat(json(answer, "$.citations[?(@.ref == 'ACTIVITY')].kind")).contains("ACTIVITY");
+    }
+
+    @Test
+    void theEleventhQuestionInAMinuteGets429WithRetryAfter_andTheModelIsNotCalled() {
+        String conversation = newConversation(owner);
+        java.time.Instant now = java.time.Instant.now();
+        for (int i = 0; i < 10; i++) {
+            jdbc.update("""
+                    INSERT INTO ai_message (id, org_id, conversation_id, role, content, status, created_at)
+                    VALUES (?::uuid, ?::uuid, ?::uuid, 'USER', 'earlier question', 'OK', ?)
+                    """, UUID.randomUUID().toString(), orgId, conversation,
+                    java.sql.Timestamp.from(now.minusSeconds(50 - i)));
+        }
+
+        HttpResponse<String> answer = ask(owner, conversation, "One more?");
+
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(429);
+        assertThat(json(answer, "$.type")).endsWith("rate-limited");
+        int retryAfter = Integer.parseInt(answer.headers().firstValue("Retry-After").orElseThrow());
+        assertThat(retryAfter).isBetween(1, 11);
+        assertThat(model.prompts).isEmpty();
+        assertThat(model.toolPrompts).isEmpty();
+
+        // the quota is per user: another member of the project can still ask
+        TestUser viewer = projectMember("Viewer", "VIEWER");
+        model.willReply(VALID_ANSWER);
+        assertThat(ask(viewer, newConversation(viewer), "When is the beta?").statusCode()).isEqualTo(200);
     }
 }

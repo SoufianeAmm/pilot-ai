@@ -32,5 +32,6 @@ public record AiProperties(
         @DefaultValue("1100") int maxOutputTokens,
         @DefaultValue("true") boolean toolsEnabled,
         @DefaultValue("6") int maxToolCalls,
-        @DefaultValue("20") int toolRowLimit) {
+        @DefaultValue("20") int toolRowLimit,
+        @DefaultValue("10") int questionsPerMinute) {
 }

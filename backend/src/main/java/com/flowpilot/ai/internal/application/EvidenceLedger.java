@@ -31,9 +31,10 @@ public final class EvidenceLedger {
      *
      * @param kind  DOCUMENT, TASK, MILESTONE or TEAM
      * @param label the task title or milestone name, for project data; null for documents
+     * @param taskId the cited task, so the page can open it; null when unknown or not a task
      */
     public record Citation(String ref, String kind, UUID documentId, String filename, Integer pageFrom,
-                           Integer pageTo, String label) {
+                           Integer pageTo, String label, UUID taskId) {
     }
 
     /** A passage given to the model, with its label. */
@@ -41,7 +42,7 @@ public final class EvidenceLedger {
     }
 
     /** A project record a tool returned (task, milestone, team workload), citable by its key. */
-    record ProjectRecord(String ref, String kind, String label) {
+    record ProjectRecord(String ref, String kind, String label, UUID taskId) {
     }
 
     /** What one tool returned, as the text the model reads (one line per record). */
@@ -61,9 +62,21 @@ public final class EvidenceLedger {
 
     /** Registers a project record; a key already used (for example by a document label) is kept as it was. */
     void addRecord(String ref, String kind, String label) {
+        addRecord(ref, kind, label, null);
+    }
+
+    /** Adds a record, or completes one known so far only by its key (a blocker seen before its own row). */
+    void addRecord(String ref, String kind, String label, UUID taskId) {
         String key = ref.toUpperCase(Locale.ROOT);
-        if (!passages.containsKey(key)) {
-            records.putIfAbsent(key, new ProjectRecord(key, kind, label));
+        if (passages.containsKey(key)) {
+            return;
+        }
+        ProjectRecord known = records.get(key);
+        if (known == null) {
+            records.put(key, new ProjectRecord(key, kind, label, taskId));
+        } else if (known.label() == null || known.taskId() == null) {
+            records.put(key, new ProjectRecord(key, kind, known.label() != null ? known.label() : label,
+                    known.taskId() != null ? known.taskId() : taskId));
         }
     }
 
@@ -112,9 +125,10 @@ public final class EvidenceLedger {
             if (labeled != null) {
                 KnowledgePassage p = labeled.passage();
                 citations.add(new Citation(ref, "DOCUMENT", p.documentId(), p.filename(), p.pageFrom(), p.pageTo(),
-                        null));
+                        null, null));
             } else if (record != null) {
-                citations.add(new Citation(ref, record.kind(), null, null, null, null, record.label()));
+                citations.add(new Citation(ref, record.kind(), null, null, null, null, record.label(),
+                        record.taskId()));
             }
         }
         return citations;
