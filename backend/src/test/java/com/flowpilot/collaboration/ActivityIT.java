@@ -102,7 +102,7 @@ class ActivityIT extends PostgresIntegrationTest {
         assertThat(JsonPath.<List<String>>read(feed.body(), "$[*].type"))
                 .containsExactly("TASK_CREATED");
         assertThat(JsonPath.<String>read(feed.body(), "$[0].summary"))
-                .contains("FP-1").contains("Write the design doc");
+                .contains("ONE-1").contains("Write the design doc");
         assertThat(JsonPath.<String>read(feed.body(), "$[0].actorName")).isEqualTo("Alice");
         assertThat(JsonPath.<String>read(feed.body(), "$[0].taskId")).isEqualTo(taskId);
 
@@ -114,7 +114,7 @@ class ActivityIT extends PostgresIntegrationTest {
         assertThat(feedTypes()).containsExactly("TASK_STATUS_CHANGED", "TASK_CREATED");
         HttpResponse<String> feedAfter = http.get(activityUrl(), alice.auth());
         assertThat(JsonPath.<String>read(feedAfter.body(), "$[0].summary"))
-                .contains("FP-1").contains("from TODO").contains("to IN_PROGRESS");
+                .contains("ONE-1").contains("from TODO").contains("to IN_PROGRESS");
     }
 
     @Test
