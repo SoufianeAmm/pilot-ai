@@ -10,7 +10,7 @@ import { aiApi, MAX_QUESTION_LENGTH, titleFor, type Conversation } from './aiApi
 import { AnswerView } from './AnswerView'
 import { aiKeys, useConversations, useMessages } from './queries'
 
-/** The AI analyst of one project: the user's own conversations, and questions answered from the documents. */
+/** The AI analyst of one project: the user's own conversations, and questions answered from its documents and tasks. */
 export function AnalystPage() {
   const org = useCurrentOrg()
   const { projectId = '' } = useParams()
@@ -41,7 +41,8 @@ export function AnalystPage() {
         </Link>
         <h2 className="mt-1 text-xl font-semibold">{project.data.name} · AI analyst</h2>
         <p className="text-sm text-slate-500">
-          Answers come from this project&apos;s documents, with their sources. Your conversations are visible only to you.
+          Answers come from this project&apos;s documents, tasks, milestones and workload, with their sources. Your
+          conversations are visible only to you.
         </p>
       </div>
       <Workspace orgId={org.id} projectId={projectId} />
@@ -169,7 +170,7 @@ function Thinking() {
   }, [])
   return (
     <p role="status" className="text-sm text-slate-500">
-      The analyst is reading the documents… {seconds > 0 && `${seconds} s`}
+      The analyst is reading the project data… {seconds > 0 && `${seconds} s`}
       {seconds >= 20 && ' (the first question after a pause is slower)'}
     </p>
   )

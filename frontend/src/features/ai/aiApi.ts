@@ -12,13 +12,22 @@ export interface AnalystAnswer {
   uncertainties: string[]
 }
 
-/** Where a reference such as DOC-1 points to. */
+export type CitationKind = 'DOCUMENT' | 'TASK' | 'MILESTONE' | 'TEAM'
+
+/**
+ * Where a reference points to: a document passage (DOC-1), or project data the analyst read through
+ * its tools: a task (ATL-3), a milestone (M-2) or the team workload (TEAM).
+ */
 export interface Citation {
   ref: string
-  documentId: string
-  filename: string
+  /** Absent in answers stored before the analyst had tools: those are documents. */
+  kind?: CitationKind
+  documentId: string | null
+  filename: string | null
   pageFrom: number | null
   pageTo: number | null
+  /** Task title or milestone name, for project data. */
+  label: string | null
 }
 
 export interface Verification {

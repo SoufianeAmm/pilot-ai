@@ -112,7 +112,10 @@ flowpilot:
       min-relevance: 0.35
       max-passage-chars: 1500
       history-turns: 3
-      max-output-tokens: 800
+      max-output-tokens: 1100                                 # fits the longest answer the schema allows
+      tools-enabled: true                                     # the model may read tasks, milestones, workload
+      max-tool-calls: 6                                       # per answer
+      tool-row-limit: 20                                      # rows per tool result
 
   organizations:
     invitation-ttl: 7d

@@ -24,6 +24,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.ollama.api.OllamaChatOptions;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.stereotype.Component;
 
 import com.flowpilot.ai.internal.AiProperties;
@@ -52,6 +53,8 @@ public class AiGateway {
     private static final Pattern THINKING = Pattern.compile("(?s)<think>.*?</think>");
     private static final Duration RETRY_WHEN_BUSY = Duration.ofSeconds(5);
     private static final Duration RETRY_WHEN_DOWN = Duration.ofSeconds(30);
+    /** Choosing tools is a few short tool calls, never a long text. */
+    private static final int TOOL_SELECTION_TOKENS = 256;
 
     private final ChatModel chatModel;
     private final Duration queueWait;
@@ -80,9 +83,25 @@ public class AiGateway {
      * @throws AiUnavailableException 503 when the model cannot be reached or fails
      */
     public ModelReply complete(List<Message> messages, String jsonSchema) {
+        return call(new Prompt(messages, options(jsonSchema)));
+    }
+
+    /**
+     * Offers the tools to the model and returns the tools it asks for, in {@link ModelReply#toolRequests()}.
+     * Nothing is executed here: in Spring AI 2 the chat model only reports tool calls, and the caller
+     * decides which of them run (the analyst runs each known tool at most once). One round only, with
+     * the same limits as {@link #complete}.
+     */
+    public ModelReply completeWithTools(List<Message> messages, List<ToolCallback> tools) {
+        var builder = defaults();
+        builder.numPredict(TOOL_SELECTION_TOKENS);
+        builder.toolCallbacks(tools);
+        return call(new Prompt(messages, builder.build()));
+    }
+
+    private ModelReply call(Prompt prompt) {
         acquireSlot();
         long start = System.nanoTime();
-        Prompt prompt = new Prompt(messages, options(jsonSchema));
         Future<ChatResponse> call;
         try {
             call = executor.submit(() -> {
@@ -137,8 +156,7 @@ public class AiGateway {
      * model with the library's own default.
      */
     private OllamaChatOptions options(String jsonSchema) {
-        var builder = chatModel.getDefaultOptions() instanceof OllamaChatOptions defaults
-                ? defaults.mutate() : OllamaChatOptions.builder();
+        var builder = defaults();
         builder.numPredict(maxOutputTokens);
         if (jsonSchema != null) {
             builder.outputSchema(jsonSchema);
@@ -146,10 +164,20 @@ public class AiGateway {
         return builder.build();
     }
 
+    private OllamaChatOptions.Builder defaults() {
+        return chatModel.getDefaultOptions() instanceof OllamaChatOptions defaults
+                ? defaults.mutate() : OllamaChatOptions.builder();
+    }
+
     private static ModelReply toReply(ChatResponse response, int latencyMs) {
         if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
             return new ModelReply("", null, null, null, latencyMs);
         }
+        List<ModelReply.ToolRequest> requests = response.getResults().stream()
+                .filter(generation -> generation.getOutput() != null && generation.getOutput().hasToolCalls())
+                .flatMap(generation -> generation.getOutput().getToolCalls().stream())
+                .map(call -> new ModelReply.ToolRequest(call.name(), call.arguments()))
+                .toList();
         String text = response.getResult().getOutput().getText();
         text = text == null ? "" : THINKING.matcher(text).replaceAll("").strip();
         var metadata = response.getMetadata();
@@ -158,7 +186,7 @@ public class AiGateway {
                 metadata == null ? null : metadata.getModel(),
                 usage == null ? null : usage.getPromptTokens(),
                 usage == null ? null : usage.getCompletionTokens(),
-                latencyMs);
+                latencyMs, requests);
     }
 
     private AiUnavailableException unavailable(long start, String outcome) {

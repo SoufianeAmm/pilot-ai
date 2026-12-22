@@ -29,5 +29,8 @@ public record AiProperties(
         @DefaultValue("0.35") double minRelevance,
         @DefaultValue("1500") int maxPassageChars,
         @DefaultValue("3") int historyTurns,
-        @DefaultValue("800") int maxOutputTokens) {
+        @DefaultValue("1100") int maxOutputTokens,
+        @DefaultValue("true") boolean toolsEnabled,
+        @DefaultValue("6") int maxToolCalls,
+        @DefaultValue("20") int toolRowLimit) {
 }

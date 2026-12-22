@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -53,10 +54,20 @@ import com.jayway.jsonpath.JsonPath;
 })
 class AnalystIT extends PostgresIntegrationTest {
 
-    /** A chat model that replies from a script and remembers every prompt it received. */
+    /**
+     * A chat model that replies from a script and remembers every prompt it received. A prompt that
+     * offers tools is the tool-selection call: the model answers with the scripted tool calls (it runs
+     * nothing, exactly like Spring AI's chat model) and the prompt is kept apart, in {@code toolPrompts}.
+     */
     static class ScriptedChatModel implements ChatModel {
         final Deque<Supplier<String>> replies = new ArrayDeque<>();
         final List<Prompt> prompts = new ArrayList<>();
+        final List<Prompt> toolPrompts = new ArrayList<>();
+        final Map<String, String> toolsToCall = new java.util.LinkedHashMap<>();
+
+        synchronized void willCallTool(String name, String argumentsJson) {
+            toolsToCall.put(name, argumentsJson);
+        }
 
         synchronized void willReply(String... texts) {
             for (String text : texts) {
@@ -70,6 +81,18 @@ class AnalystIT extends PostgresIntegrationTest {
 
         @Override
         public ChatResponse call(Prompt prompt) {
+            if (prompt.getOptions() instanceof ToolCallingChatOptions options
+                    && options.getToolCallbacks() != null && !options.getToolCallbacks().isEmpty()) {
+                // like the real Spring AI 2 chat model: it reports the tool calls and runs none of them
+                List<AssistantMessage.ToolCall> calls = new ArrayList<>();
+                synchronized (this) {
+                    toolPrompts.add(prompt);
+                    toolsToCall.forEach((name, arguments) ->
+                            calls.add(new AssistantMessage.ToolCall("call-" + name, "function", name, arguments)));
+                }
+                return new ChatResponse(List.of(new Generation(
+                        AssistantMessage.builder().content("").toolCalls(calls).build())));
+            }
             Supplier<String> next;
             synchronized (this) {
                 prompts.add(prompt);
@@ -84,6 +107,8 @@ class AnalystIT extends PostgresIntegrationTest {
         synchronized void reset() {
             replies.clear();
             prompts.clear();
+            toolPrompts.clear();
+            toolsToCall.clear();
         }
     }
 
@@ -298,7 +323,7 @@ class AnalystIT extends PostgresIntegrationTest {
     }
 
     @Test
-    void withoutRelevantDocuments_theModelIsNotCalled() {
+    void withoutRelevantDocumentsOrProjectData_theAnswerModelIsNotCalled() {
         knowledge.byProject.put(UUID.fromString(projectId), List.of(
                 new KnowledgePassage(UUID.randomUUID(), specId, "spec.pdf", 0, 1, 1, "Lunch menu.", 0.12)));
         String conversation = newConversation(owner);
@@ -308,6 +333,7 @@ class AnalystIT extends PostgresIntegrationTest {
         assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
         assertThat(json(answer, "$.content")).contains("could not find");
         assertThat(json(answer, "$.verification.hasEvidence")).isEqualTo("false");
+        assertThat(model.toolPrompts).as("the model was still offered the tools").hasSize(1);
         assertThat(model.prompts).isEmpty();
     }
 
@@ -420,5 +446,159 @@ class AnalystIT extends PostgresIntegrationTest {
                 .isEqualTo(404);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_message WHERE conversation_id = ?::uuid",
                 Integer.class, conversation)).isZero();
+    }
+
+    // ------------------------------------------------------------------ project-data tools
+
+    private String projectPath() {
+        return "/api/v1/orgs/" + orgId + "/projects/" + projectId;
+    }
+
+    private String createTask(String path, String fields) {
+        HttpResponse<String> created = http.postJson(path + "/tasks", "{" + fields + "}", owner.auth());
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        return json(created, "$.id");
+    }
+
+    private static String daysAgo(int days) {
+        return java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(days).toString();
+    }
+
+    private String lastAnswerPrompt() {
+        return model.prompts.getLast().getInstructions().getLast().getText();
+    }
+
+    @Test
+    void theModelReadsOverdueTasks_andTheirKeysAreVerifiedCitations() {
+        createTask(projectPath(), """
+                "title":"Payment API","priority":"HIGH","dueDate":"%s","estimatePoints":5,"assigneeId":"%s"
+                """.formatted(daysAgo(5), owner.id()));
+        createTask(projectPath(), """
+                "title":"Later work","dueDate":"%s"
+                """.formatted(daysAgo(-10)));
+        String conversation = newConversation(owner);
+        model.willCallTool("getOverdueTasks", "{\"limit\":5}");
+        model.willReply("""
+                {"evidence": [{"ref": "FP-1", "fact": "Payment API is 5 days overdue."},
+                              {"ref": "FP-77", "fact": "Invented task."}],
+                 "risks": [], "suggestedActions": [], "uncertainties": [],
+                 "summary": "FP-1 Payment API is 5 days overdue."}
+                """);
+
+        HttpResponse<String> answer = ask(owner, conversation, "What is late?");
+
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
+        assertThat(json(answer, "$.verification.citedRefs")).contains("FP-1");
+        assertThat(json(answer, "$.verification.unverifiedReferences")).contains("FP-77");
+        assertThat(json(answer, "$.citations[?(@.ref == 'FP-1')].kind")).contains("TASK");
+        assertThat(json(answer, "$.citations[?(@.ref == 'FP-1')].label")).contains("Payment API");
+        String prompt = lastAnswerPrompt();
+        assertThat(prompt).contains("<data tool=\"getOverdueTasks\"")
+                .contains("FP-1 | \"Payment API\" | status TODO | priority HIGH")
+                .contains("(5 days overdue)").contains("5 points")
+                .doesNotContain("Later work");
+        assertThat(jdbc.queryForList("""
+                SELECT t.tool_name FROM ai_tool_invocation t JOIN ai_message m ON m.id = t.message_id
+                WHERE m.conversation_id = ?::uuid ORDER BY t.tool_name
+                """, String.class, conversation)).containsExactly("getOverdueTasks", "searchProjectDocuments");
+    }
+
+    @Test
+    void blockedTasksMilestonesAndWorkload_includingAnOwnerWithoutAMemberRow() {
+        HttpResponse<String> milestone = http.postJson(projectPath() + "/milestones",
+                "{\"name\":\"Beta\",\"dueDate\":\"%s\"}".formatted(daysAgo(2)), owner.auth());
+        assertThat(milestone.statusCode()).as(milestone.body()).isEqualTo(200);
+        String milestoneId = json(milestone, "$.id");
+        String blocker = createTask(projectPath(), """
+                "title":"Database schema","milestoneId":"%s","estimatePoints":8,"assigneeId":"%s"
+                """.formatted(milestoneId, owner.id()));
+        String blocked = createTask(projectPath(), """
+                "title":"Checkout page","milestoneId":"%s"
+                """.formatted(milestoneId));
+        HttpResponse<String> dependency = http.send("PUT", projectPath() + "/tasks/" + blocked + "/dependencies/"
+                + blocker, null, owner.auth());
+        assertThat(dependency.statusCode()).as(dependency.body()).isBetween(200, 204);
+        String conversation = newConversation(owner);
+        model.willCallTool("getBlockedTasks", "{}");
+        model.willCallTool("getMilestoneStatus", "{}");
+        model.willCallTool("getTeamWorkload", "{}");
+        model.willReply("""
+                {"evidence": [{"ref": "FP-2", "fact": "Checkout page waits on FP-1."},
+                              {"ref": "m-1", "fact": "Beta is overdue with 0 of 2 tasks done."},
+                              {"ref": "TEAM", "fact": "Owner has 8 open points."}],
+                 "risks": [], "suggestedActions": [], "uncertainties": [],
+                 "summary": "Beta is at risk."}
+                """);
+
+        HttpResponse<String> answer = ask(owner, conversation, "What is at risk?");
+
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
+        String prompt = lastAnswerPrompt();
+        assertThat(prompt).contains("FP-2 | \"Checkout page\"").contains("blocked by FP-1")
+                .contains("M-1 | \"Beta\" | due " + daysAgo(2) + " (overdue) | 0 of 2 tasks done, 2 open")
+                .contains("TEAM | \"Owner\" | 1 open tasks, 8 points, 0 overdue | capacity not set")
+                .contains("TEAM | Unassigned tasks | 1 open tasks");
+        assertThat(json(answer, "$.verification.citedRefs")).contains("FP-2").contains("M-1").contains("TEAM");
+        assertThat(json(answer, "$.citations[?(@.ref == 'M-1')].kind")).contains("MILESTONE");
+        assertThat(json(answer, "$.citations[?(@.ref == 'M-1')].label")).contains("Beta");
+    }
+
+    @Test
+    void toolsOnlyEverReadTheAskersProject() {
+        String other = json(http.postJson("/api/v1/orgs/" + orgId + "/projects",
+                "{\"key\":\"SEC\",\"name\":\"Secret\"}", owner.auth()), "$.id");
+        createTask("/api/v1/orgs/" + orgId + "/projects/" + other, """
+                "title":"Secret merger","dueDate":"%s","assigneeId":"%s"
+                """.formatted(daysAgo(3), owner.id()));
+        String conversation = newConversation(owner);
+        model.willCallTool("getOverdueTasks", "{}");
+        model.willCallTool("getBlockedTasks", "{}");
+        model.willCallTool("getMilestoneStatus", "{}");
+        model.willCallTool("getTeamWorkload", "{}");
+        model.willReply(VALID_ANSWER);
+
+        assertThat(ask(owner, conversation, "Show me everything").statusCode()).isEqualTo(200);
+
+        assertThat(lastAnswerPrompt()).doesNotContain("Secret").doesNotContain("SEC-")
+                .contains("No open task of this project is overdue.");
+    }
+
+    @Test
+    void aQuestionWithoutMatchingDocumentsIsAnsweredFromProjectData() {
+        knowledge.byProject.put(UUID.fromString(projectId), List.of());
+        createTask(projectPath(), """
+                "title":"Payment API","dueDate":"%s"
+                """.formatted(daysAgo(1)));
+        String conversation = newConversation(owner);
+        model.willCallTool("getOverdueTasks", "{}");
+        model.willReply("""
+                {"evidence": [{"ref": "FP-1", "fact": "Payment API is 1 day overdue."}],
+                 "risks": [], "suggestedActions": [], "uncertainties": [],
+                 "summary": "Payment API (FP-1) is overdue."}
+                """);
+
+        HttpResponse<String> answer = ask(owner, conversation, "What is late?");
+
+        assertThat(answer.statusCode()).as(answer.body()).isEqualTo(200);
+        assertThat(json(answer, "$.verification.hasEvidence")).isEqualTo("true");
+        assertThat(lastAnswerPrompt()).doesNotContain("<data source=\"DOC-");
+    }
+
+    @Test
+    void theToolsAreOfferedWithoutAnyWayToChooseTheProject() {
+        String conversation = newConversation(owner);
+        model.willReply(VALID_ANSWER);
+
+        ask(owner, conversation, "When is the beta?");
+
+        var options = (ToolCallingChatOptions) model.toolPrompts.getFirst().getOptions();
+        assertThat(options.getToolCallbacks()).extracting(tool -> tool.getToolDefinition().name())
+                .containsExactlyInAnyOrder("getOverdueTasks", "getBlockedTasks", "getMilestoneStatus", "getTeamWorkload");
+        // the only parameter any tool has is an optional limit: nothing names an organization or a project
+        assertThat(options.getToolCallbacks()).allSatisfy(tool -> {
+            String parameters = JsonPath.read(tool.getToolDefinition().inputSchema(), "$.properties").toString();
+            assertThat(parameters).doesNotContainIgnoringCase("org").doesNotContainIgnoringCase("project")
+                    .doesNotContainIgnoringCase("user");
+        });
     }
 }

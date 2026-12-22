@@ -31,7 +31,7 @@ class AiGatewayTest {
 
     private AiGateway gateway(Function<Prompt, ChatResponse> model, int slots, Duration wait, Duration timeout) {
         ChatModel chatModel = prompt -> model.apply(prompt);
-        return new AiGateway(chatModel, new AiProperties(slots, wait, timeout, 2000, 4, 0.35, 1500, 3, 800), metrics);
+        return new AiGateway(chatModel, new AiProperties(slots, wait, timeout, 2000, 4, 0.35, 1500, 3, 800, true, 6, 20), metrics);
     }
 
     private static ChatResponse reply(String text) {
@@ -66,7 +66,7 @@ class AiGatewayTest {
             }
         };
         AiGateway gateway = new AiGateway(configured,
-                new AiProperties(2, Duration.ofSeconds(1), Duration.ofSeconds(5), 2000, 4, 0.35, 1500, 3, 800), metrics);
+                new AiProperties(2, Duration.ofSeconds(1), Duration.ofSeconds(5), 2000, 4, 0.35, 1500, 3, 800, true, 6, 20), metrics);
 
         gateway.complete(List.of(new UserMessage("hi")), "{\"type\":\"object\"}");
 
@@ -76,6 +76,34 @@ class AiGatewayTest {
         assertThat(options.getTemperature()).isEqualTo(0.2);
         assertThat(options.getNumPredict()).isEqualTo(800);
         assertThat(options.getOutputSchema()).contains("\"type\"");
+    }
+
+    @Test
+    void offersTheToolsAndReturnsTheCallsTheModelAsksFor_withoutRunningThem() {
+        java.util.concurrent.atomic.AtomicReference<Prompt> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger ran = new java.util.concurrent.atomic.AtomicInteger();
+        org.springframework.ai.tool.ToolCallback tool = org.springframework.ai.tool.function.FunctionToolCallback
+                .builder("getOverdueTasks", (java.util.Map<String, Object> input) -> {
+                    ran.incrementAndGet();
+                    return "rows";
+                })
+                .description("overdue tasks")
+                .inputType(java.util.Map.class)
+                .build();
+        AiGateway gateway = gateway(p -> {
+            seen.set(p);
+            return new ChatResponse(List.of(new Generation(AssistantMessage.builder().content("")
+                    .toolCalls(List.of(new AssistantMessage.ToolCall("1", "function", "getOverdueTasks", "{\"limit\":5}")))
+                    .build())));
+        }, 2, Duration.ofSeconds(1), Duration.ofSeconds(5));
+
+        ModelReply reply = gateway.completeWithTools(List.of(new UserMessage("what is late?")), List.of(tool));
+
+        assertThat(reply.toolRequests()).containsExactly(new ModelReply.ToolRequest("getOverdueTasks", "{\"limit\":5}"));
+        assertThat(ran).as("the gateway never runs a tool").hasValue(0);
+        var options = (org.springframework.ai.ollama.api.OllamaChatOptions) seen.get().getOptions();
+        assertThat(options.getToolCallbacks()).extracting(t -> t.getToolDefinition().name()).containsExactly("getOverdueTasks");
+        assertThat(options.getFormat()).as("no JSON schema while choosing tools").isNull();
     }
 
     @Test
