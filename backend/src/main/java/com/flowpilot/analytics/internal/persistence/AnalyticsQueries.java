@@ -27,6 +27,9 @@ public class AnalyticsQueries {
     public record MilestoneRow(UUID id, String name, LocalDate dueDate) {
     }
 
+    public record ProjectRef(UUID orgId, UUID projectId) {
+    }
+
     public record ProjectDates(LocalDate startDate, LocalDate targetDate) {
     }
 
@@ -143,6 +146,17 @@ public class AnalyticsQueries {
                 .query((rs, n) -> new MemberLoadRow(rs.getObject("user_id", UUID.class),
                         rs.getString("display_name"), rs.getInt("weekly_capacity_points"),
                         rs.getInt("open_tasks"), rs.getInt("open_points"), rs.getInt("overdue_tasks")))
+                .list();
+    }
+
+    /** Every project that is still being worked on: archived and completed ones keep their last snapshot. */
+    public List<ProjectRef> activeProjects() {
+        return jdbc.sql("""
+                SELECT org_id, id FROM project
+                WHERE status IN ('PLANNED', 'ACTIVE', 'ON_HOLD')
+                ORDER BY org_id, id
+                """)
+                .query((rs, n) -> new ProjectRef(rs.getObject("org_id", UUID.class), rs.getObject("id", UUID.class)))
                 .list();
     }
 

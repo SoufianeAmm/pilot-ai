@@ -3,6 +3,7 @@ package com.flowpilot.analytics.internal.application;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -103,10 +104,24 @@ public class AnalyticsService implements AnalyticsApi {
         return new TrendView(AnalyticsViews.CALCULATED, scope.projectId(), days, points);
     }
 
+    /** Same as {@link #takeSnapshot} for the nightly job, which acts for the system and has no user. */
+    @Transactional
+    public SnapshotView takeSnapshot(UUID orgId, UUID projectId) {
+        LocalDate today = LocalDate.now(clock);
+        Computation c = compute(orgId, projectId, today);
+        queries.upsertSnapshot(orgId, projectId, today, c.counts, c.health.score(), clock.instant());
+        return new SnapshotView(today, c.counts.total(), c.counts.done(), c.counts.overdue(), c.counts.blocked(),
+                c.health.score());
+    }
+
     private Computation compute(ProjectScope scope, LocalDate today) {
-        TaskCounts counts = queries.taskCounts(scope.orgId(), scope.projectId(), today);
-        ProjectDates dates = queries.projectDates(scope.orgId(), scope.projectId());
-        List<MemberLoadRow> loads = queries.memberLoads(scope.orgId(), scope.projectId(), today);
+        return compute(scope.orgId(), scope.projectId(), today);
+    }
+
+    private Computation compute(UUID orgId, UUID projectId, LocalDate today) {
+        TaskCounts counts = queries.taskCounts(orgId, projectId, today);
+        ProjectDates dates = queries.projectDates(orgId, projectId);
+        List<MemberLoadRow> loads = queries.memberLoads(orgId, projectId, today);
         int overloaded = (int) loads.stream().filter(AnalyticsService::isOverloaded).count();
         HealthScore.Result health = HealthScore.compute(new HealthScore.Inputs(counts.total(), counts.done(),
                 counts.open(), counts.overdue(), counts.blocked(), dates.startDate(), dates.targetDate(), today,
