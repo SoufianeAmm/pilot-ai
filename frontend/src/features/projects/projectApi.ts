@@ -2,6 +2,17 @@ import { apiGet } from '../../api/client'
 import type { Page } from '../orgs/orgApi'
 
 export type ProjectStatus = 'PLANNED' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'ARCHIVED'
+export type ProjectMemberRole = 'MANAGER' | 'CONTRIBUTOR' | 'VIEWER'
+
+export interface ProjectMember {
+  userId: string
+  displayName: string
+  email: string
+  role: ProjectMemberRole
+  weeklyCapacityPoints: number
+  joinedAt: string
+  version: number
+}
 
 export interface Project {
   id: string
@@ -25,4 +36,7 @@ export const projectApi = {
 
   get: (orgId: string, projectId: string, signal?: AbortSignal) =>
     apiGet<Project>(`/orgs/${orgId}/projects/${projectId}`, signal),
+
+  members: (orgId: string, projectId: string, signal?: AbortSignal) =>
+    apiGet<ProjectMember[]>(`/orgs/${orgId}/projects/${projectId}/members`, signal),
 }
