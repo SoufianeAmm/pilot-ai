@@ -31,7 +31,7 @@ class AiGatewayTest {
 
     private AiGateway gateway(Function<Prompt, ChatResponse> model, int slots, Duration wait, Duration timeout) {
         ChatModel chatModel = prompt -> model.apply(prompt);
-        return new AiGateway(chatModel, new AiProperties(slots, wait, timeout, 2000, 4, 0.35, 1500, 3, 800, true, 6, 20), metrics);
+        return new AiGateway(chatModel, new AiProperties(slots, wait, timeout, 2000, 4, 0.35, 1500, 3, 800, true, 6, 20, 10), metrics);
     }
 
     private static ChatResponse reply(String text) {
@@ -66,7 +66,7 @@ class AiGatewayTest {
             }
         };
         AiGateway gateway = new AiGateway(configured,
-                new AiProperties(2, Duration.ofSeconds(1), Duration.ofSeconds(5), 2000, 4, 0.35, 1500, 3, 800, true, 6, 20), metrics);
+                new AiProperties(2, Duration.ofSeconds(1), Duration.ofSeconds(5), 2000, 4, 0.35, 1500, 3, 800, true, 6, 20, 10), metrics);
 
         gateway.complete(List.of(new UserMessage("hi")), "{\"type\":\"object\"}");
 

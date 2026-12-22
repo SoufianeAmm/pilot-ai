@@ -6,6 +6,8 @@ export const taskKeys = {
   all: (orgId: string, projectId: string) => ['orgs', orgId, 'projects', projectId, 'tasks'] as const,
   list: (orgId: string, projectId: string, filters: TaskFilters, page: number) =>
     [...taskKeys.all(orgId, projectId), 'list', filters, page] as const,
+  detail: (orgId: string, projectId: string, taskId: string) =>
+    [...taskKeys.all(orgId, projectId), taskId, 'detail'] as const,
   comments: (orgId: string, projectId: string, taskId: string) =>
     [...taskKeys.all(orgId, projectId), taskId, 'comments'] as const,
   members: (orgId: string, projectId: string) =>
@@ -34,5 +36,15 @@ export function useComments(orgId: string, projectId: string, taskId: string | n
     queryKey: taskKeys.comments(orgId, projectId, taskId ?? 'none'),
     queryFn: ({ signal }) => taskApi.comments(orgId, projectId, taskId ?? '', signal),
     enabled: taskId !== null,
+  })
+}
+
+/** One task by id, for links that open it directly (e.g. an AI analyst source). */
+export function useTask(orgId: string, projectId: string, taskId: string | null) {
+  return useQuery({
+    queryKey: taskKeys.detail(orgId, projectId, taskId ?? ''),
+    queryFn: ({ signal }) => taskApi.get(orgId, projectId, taskId ?? '', signal),
+    enabled: Boolean(taskId),
+    retry: false,
   })
 }

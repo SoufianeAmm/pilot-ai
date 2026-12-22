@@ -187,6 +187,28 @@ describe('project tasks page', () => {
     expect(within(commentRow as HTMLElement).getByText('Ahmed')).toBeInTheDocument()
   })
 
+  it('opens the task named in ?task= directly (a link from an AI analyst source)', async () => {
+    backend({
+      [TASKS_LIST]: () => json(page([])),
+      'GET /orgs/o1/projects/p1/tasks/t9': () => json(task('t9', 'ATL-9', 'Payment API')),
+      'GET /orgs/o1/projects/p1/tasks/t9/comments': () => json([]),
+    })
+    renderApp(`${PAGE_PATH}?task=t9`)
+
+    expect(await screen.findByRole('heading', { name: 'Comments' })).toBeInTheDocument()
+    expect(screen.getAllByText('Payment API').length).toBeGreaterThan(0)
+  })
+
+  it('says so when the linked task cannot be found', async () => {
+    backend({
+      [TASKS_LIST]: () => json(page([])),
+      'GET /orgs/o1/projects/p1/tasks/gone': () => problem(404, 'Task not found'),
+    })
+    renderApp(`${PAGE_PATH}?task=gone`)
+
+    expect(await screen.findByText(/linked task no longer exists/i)).toBeInTheDocument()
+  })
+
   it('changes a status from the board and sends the current version', async () => {
     const api = backend({
       [TASKS_LIST]: () => json(page([task('t1', 'ATL-1', 'Write the charter', { version: 3 })])),

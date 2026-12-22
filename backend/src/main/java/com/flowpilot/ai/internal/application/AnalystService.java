@@ -1,6 +1,7 @@
 package com.flowpilot.ai.internal.application;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import com.flowpilot.ai.internal.application.MessageView.StoredAnswer;
 import com.flowpilot.ai.internal.application.MessageView.Verification;
 import com.flowpilot.ai.internal.application.PromptBuilder.Turn;
 import com.flowpilot.ai.internal.gateway.AiExceptions.AiInvalidOutputException;
+import com.flowpilot.ai.internal.gateway.AiExceptions.AiQuotaExceededException;
 import com.flowpilot.ai.internal.gateway.AiExceptions.AiTimeoutException;
 import com.flowpilot.ai.internal.gateway.AiExceptions.AiUnavailableException;
 import com.flowpilot.ai.internal.gateway.AiGateway;
@@ -36,6 +38,7 @@ import com.flowpilot.documents.KnowledgePassage;
 import com.flowpilot.projects.ProjectPermission;
 import com.flowpilot.projects.ProjectScope;
 import com.flowpilot.shared.web.ApiException;
+import com.flowpilot.collaboration.ActivityQueries;
 import com.flowpilot.tasks.TaskQueries;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -71,7 +74,10 @@ public class AnalystService {
     private final ConversationService conversations;
     private final ConversationStore store;
     private final KnowledgeApi knowledge;
+    private static final Duration QUOTA_WINDOW = Duration.ofMinutes(1);
+
     private final TaskQueries tasks;
+    private final ActivityQueries activity;
     private final AiGateway gateway;
     private final AnswerValidator validator;
     private final JsonMapper json;
@@ -79,12 +85,13 @@ public class AnalystService {
     private final Clock clock;
 
     AnalystService(ConversationService conversations, ConversationStore store, KnowledgeApi knowledge,
-                   TaskQueries tasks, AiGateway gateway, AnswerValidator validator, JsonMapper json,
-                   AiProperties properties, Clock clock) {
+                   TaskQueries tasks, ActivityQueries activity, AiGateway gateway, AnswerValidator validator,
+                   JsonMapper json, AiProperties properties, Clock clock) {
         this.conversations = conversations;
         this.store = store;
         this.knowledge = knowledge;
         this.tasks = tasks;
+        this.activity = activity;
         this.gateway = gateway;
         this.validator = validator;
         this.json = json;
@@ -97,6 +104,7 @@ public class AnalystService {
         String question = requireQuestion(rawQuestion);
         conversations.requireOwn(scope, conversationId);
         Instant askedAt = clock.instant();
+        enforceQuota(scope, askedAt);
         List<Turn> history = history(scope, conversationId);
 
         EvidenceLedger ledger = new EvidenceLedger();
@@ -104,7 +112,7 @@ public class AnalystService {
         toolCalls.add(searchDocuments(scope, question, ledger));
         Usage usage = new Usage();
         if (properties.toolsEnabled()) {
-            ProjectAnalystTools tools = new ProjectAnalystTools(scope, tasks, LocalDate.now(clock), ledger, json,
+            ProjectAnalystTools tools = new ProjectAnalystTools(scope, tasks, activity, LocalDate.now(clock), ledger, json,
                     properties.maxToolCalls(), properties.toolRowLimit());
             List<Message> selection = PromptBuilder.toolSelection(history, question);
             ModelReply chosen = call(scope, conversationId, question, askedAt, toolCalls, usage,
@@ -265,6 +273,24 @@ public class AnalystService {
 
         private static Integer sum(Integer a, Integer b) {
             return a == null ? b : b == null ? a : a + b;
+        }
+    }
+
+    /**
+     * Per-user quota (backlog D6): at most {@code questionsPerMinute} questions in any 60 seconds, counted
+     * from the questions already stored, so it also holds across app replicas. Then 429 + Retry-After.
+     */
+    private void enforceQuota(ProjectScope scope, Instant now) {
+        int limit = properties.questionsPerMinute();
+        if (limit <= 0) {
+            return;
+        }
+        List<Instant> recent = store.questionsSince(scope, now.minus(QUOTA_WINDOW));
+        if (recent.size() >= limit) {
+            Instant freesAt = recent.get(recent.size() - limit).plus(QUOTA_WINDOW);
+            Duration wait = Duration.between(now, freesAt);
+            throw new AiQuotaExceededException(wait.isNegative() || wait.isZero() ? Duration.ofSeconds(1)
+                    : wait.plusMillis(999).truncatedTo(java.time.temporal.ChronoUnit.SECONDS), limit);
         }
     }
 }

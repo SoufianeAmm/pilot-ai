@@ -87,6 +87,57 @@ describe('project analytics', () => {
     localStorage.clear()
   })
 
+  it('explains the risks with the AI on request, with sources and a way to follow up', async () => {
+    const asked: string[] = []
+    backend({
+      'POST /orgs/o1/projects/p1/ai/conversations': () => json({
+        id: 'c9', projectId: 'p1', title: 'Risk explanation', createdAt: '2026-12-22T10:00:00Z', updatedAt: '2026-12-22T10:00:00Z',
+      }, 201),
+      'POST /orgs/o1/projects/p1/ai/conversations/c9/messages': (init) => {
+        asked.push(JSON.parse(String(init.body)).question)
+        return json({
+          id: 'a9', role: 'ASSISTANT', content: 'ATL-3 is late and blocks the beta.', status: 'OK',
+          model: 'qwen3:4b-instruct', createdAt: '2026-12-22T10:00:30Z',
+          answer: {
+            summary: 'ATL-3 is late and blocks the beta.',
+            risks: [{ title: 'Beta slips', severity: 'HIGH', explanation: 'Its payment task is late.', evidenceRefs: ['ATL-3'] }],
+            evidence: [{ ref: 'ATL-3', fact: 'Payment API is 4 days overdue.' }],
+            suggestedActions: [], uncertainties: [],
+          },
+          citations: [{ ref: 'ATL-3', kind: 'TASK', documentId: null, filename: null, pageFrom: null, pageTo: null, label: 'Payment API', taskId: 't3' }],
+          verification: { sourcesProvided: 2, citedRefs: ['ATL-3'], unverifiedReferences: [], hasEvidence: true, repaired: false },
+        })
+      },
+    })
+    renderApp()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Explain the risks' }))
+
+    expect(await screen.findByText('ATL-3 is late and blocks the beta.')).toBeInTheDocument()
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatch(/main risks of this project/)
+    expect(screen.getByRole('link', { name: 'ATL-3 · Payment API' })).toHaveAttribute('href', '/orgs/o1/projects/p1/tasks?task=t3')
+    expect(screen.getByRole('link', { name: 'Ask a follow-up in the AI analyst' })).toHaveAttribute('href', '/orgs/o1/projects/p1/ai?c=c9')
+    expect(screen.getByRole('button', { name: 'Explain again' })).toBeInTheDocument()
+  })
+
+  it('shows the analyst being busy in the risk panel', async () => {
+    backend({
+      'POST /orgs/o1/projects/p1/ai/conversations': () => json({
+        id: 'c9', projectId: 'p1', title: 'Risk explanation', createdAt: '2026-12-22T10:00:00Z', updatedAt: '2026-12-22T10:00:00Z',
+      }, 201),
+      'POST /orgs/o1/projects/p1/ai/conversations/c9/messages': () => problem(503,
+        'The AI analyst is answering other questions right now. Try again in a few seconds.', {}, { 'Retry-After': '5' }),
+    })
+    renderApp()
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Explain the risks' }))
+
+    expect(await screen.findByText(/answering other questions right now.*try again in about 5 s/)).toBeInTheDocument()
+  })
+
   it('shows the score, its band and what lowers it', async () => {
     backend()
     renderApp()

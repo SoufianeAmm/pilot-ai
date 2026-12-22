@@ -152,14 +152,21 @@ function sourceLabel(citation: Citation): string {
   return pages ? `${filename} ${pages}` : filename
 }
 
-const PROJECT_PAGE: Record<string, string> = { TASK: 'tasks', MILESTONE: 'milestones', TEAM: 'analytics' }
+const PROJECT_PAGE: Record<string, string> = {
+  TASK: 'tasks',
+  MILESTONE: 'milestones',
+  TEAM: 'analytics',
+  PROJECT: 'analytics',
+  ACTIVITY: 'activity',
+}
 
-/** A task, milestone or the team workload the analyst read: links to the page where it lives. */
+/** Project data the analyst read: links to the page where it lives, and opens a cited task directly. */
 function ProjectDataSource({ citation, orgId, projectId }: { citation: Citation; orgId: string; projectId: string }) {
   const page = PROJECT_PAGE[citation.kind ?? 'TASK'] ?? 'tasks'
+  const query = citation.kind === 'TASK' && citation.taskId ? `?task=${encodeURIComponent(citation.taskId)}` : ''
   return (
     <Link
-      to={`/orgs/${orgId}/projects/${projectId}/${page}`}
+      to={`/orgs/${orgId}/projects/${projectId}/${page}${query}`}
       className="inline-block rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
     >
       {citation.label ? `${citation.ref} · ${citation.label}` : citation.ref}

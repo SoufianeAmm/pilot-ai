@@ -58,12 +58,18 @@ public interface TaskQueries {
      */
     List<MemberWorkload> workload(ProjectScope scope, LocalDate today);
 
+    /**
+     * The project's header (name, status, dates) and task counts, for "how is the project doing?".
+     * Description is cut to 400 characters.
+     */
+    ProjectOverview overview(ProjectScope scope, LocalDate today);
+
     record OverdueTask(String key, String title, String status, String priority, LocalDate dueDate,
-                       int daysOverdue, String assigneeName, Integer estimatePoints) {
+                       int daysOverdue, String assigneeName, Integer estimatePoints, UUID id) {
     }
 
     record BlockedTask(String key, String title, String status, String priority, LocalDate dueDate,
-                       String assigneeName, List<String> blockedByKeys) {
+                       String assigneeName, List<String> blockedByKeys, UUID id) {
     }
 
     /** "M-3" style key, the milestone's number in its project. */
@@ -77,5 +83,11 @@ public interface TaskQueries {
      */
     record MemberWorkload(UUID userId, String displayName, Integer weeklyCapacityPoints, int openTasks,
                           int openPoints, int overdueTasks, boolean overloaded) {
+    }
+
+    record ProjectOverview(String key, String name, String description, String status, LocalDate startDate,
+                           LocalDate targetDate, int todoTasks, int inProgressTasks, int inReviewTasks,
+                           int doneTasks, int cancelledTasks, int openPoints, int overdueTasks, int blockedTasks,
+                           int openMilestones) {
     }
 }

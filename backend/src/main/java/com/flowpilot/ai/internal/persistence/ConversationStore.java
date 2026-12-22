@@ -116,6 +116,19 @@ public class ConversationStore {
 
     /** Stores the question, the answer and the tool call atomically, and bumps the conversation. */
     @Transactional
+    /** When this user asked their questions in this organization since the given instant, oldest first. */
+    public List<Instant> questionsSince(ProjectScope scope, Instant since) {
+        return jdbc.sql("""
+                SELECT m.created_at FROM ai_message m
+                JOIN ai_conversation c ON c.id = m.conversation_id AND c.org_id = m.org_id
+                WHERE m.org_id = :orgId AND c.user_id = :userId AND m.role = 'USER' AND m.created_at >= :since
+                ORDER BY m.created_at ASC
+                """)
+                .param("orgId", scope.orgId()).param("userId", scope.userId()).param("since", utc(since))
+                .query((rs, n) -> rs.getObject("created_at", OffsetDateTime.class).toInstant())
+                .list();
+    }
+
     public StoredMessage saveExchange(ProjectScope scope, UUID conversationId, Exchange exchange) {
         OffsetDateTime askedAt = utc(exchange.askedAt());
         OffsetDateTime answeredAt = utc(clock.instant());

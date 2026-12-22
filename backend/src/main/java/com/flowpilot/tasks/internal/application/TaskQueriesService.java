@@ -60,7 +60,7 @@ class TaskQueriesService implements TaskQueries {
         scope.require(ProjectPermission.PROJECT_READ);
         String key = projectQueries.keyOf(scope.orgId(), scope.projectId());
         return jdbc.sql("""
-                SELECT t.number, t.title, t.status, t.priority, t.due_date, t.estimate_points, u.display_name
+                SELECT t.id, t.number, t.title, t.status, t.priority, t.due_date, t.estimate_points, u.display_name
                 FROM task t
                 LEFT JOIN app_user u ON u.id = t.assignee_id
                 WHERE t.org_id = :orgId AND t.project_id = :projectId AND %s AND t.due_date < :today
@@ -74,7 +74,7 @@ class TaskQueriesService implements TaskQueries {
                     return new OverdueTask(key + "-" + rs.getInt("number"), rs.getString("title"),
                             rs.getString("status"), rs.getString("priority"), due,
                             (int) ChronoUnit.DAYS.between(due, today), rs.getString("display_name"),
-                            rs.getObject("estimate_points", Integer.class));
+                            rs.getObject("estimate_points", Integer.class), rs.getObject("id", UUID.class));
                 })
                 .list();
     }
@@ -85,7 +85,7 @@ class TaskQueriesService implements TaskQueries {
         scope.require(ProjectPermission.PROJECT_READ);
         String key = projectQueries.keyOf(scope.orgId(), scope.projectId());
         return jdbc.sql("""
-                SELECT t.number, t.title, t.status, t.priority, t.due_date, u.display_name,
+                SELECT t.id, t.number, t.title, t.status, t.priority, t.due_date, u.display_name,
                        string_agg(b.number::text, ',' ORDER BY b.number) AS blockers
                 FROM task t
                 JOIN task_dependency d ON d.task_id = t.id AND d.org_id = t.org_id AND d.project_id = t.project_id
@@ -101,7 +101,8 @@ class TaskQueriesService implements TaskQueries {
                 .query((rs, n) -> new BlockedTask(key + "-" + rs.getInt("number"), rs.getString("title"),
                         rs.getString("status"), rs.getString("priority"), rs.getObject("due_date", LocalDate.class),
                         rs.getString("display_name"),
-                        Arrays.stream(rs.getString("blockers").split(",")).map(number -> key + "-" + number).toList()))
+                        Arrays.stream(rs.getString("blockers").split(",")).map(number -> key + "-" + number).toList(),
+                        rs.getObject("id", UUID.class)))
                 .list();
     }
 
@@ -159,6 +160,42 @@ class TaskQueriesService implements TaskQueries {
                             capacity != null && points > capacity);
                 })
                 .list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProjectOverview overview(ProjectScope scope, LocalDate today) {
+        scope.require(ProjectPermission.PROJECT_READ);
+        return jdbc.sql("""
+                SELECT p.key, p.name, left(p.description, 400) AS description, p.status, p.start_date,
+                       p.target_date,
+                       count(t.id) FILTER (WHERE t.status = 'TODO') AS todo,
+                       count(t.id) FILTER (WHERE t.status = 'IN_PROGRESS') AS in_progress,
+                       count(t.id) FILTER (WHERE t.status = 'IN_REVIEW') AS in_review,
+                       count(t.id) FILTER (WHERE t.status = 'DONE') AS done,
+                       count(t.id) FILTER (WHERE t.status = 'CANCELLED') AS cancelled,
+                       COALESCE(sum(t.estimate_points) FILTER (WHERE %1$s), 0) AS open_points,
+                       count(t.id) FILTER (WHERE %1$s AND t.due_date < :today) AS overdue,
+                       count(t.id) FILTER (WHERE %1$s AND EXISTS (
+                           SELECT 1 FROM task_dependency d
+                           JOIN task b ON b.id = d.depends_on_task_id AND b.org_id = d.org_id
+                                AND b.deleted_at IS NULL AND b.status NOT IN ('DONE', 'CANCELLED')
+                           WHERE d.task_id = t.id AND d.org_id = t.org_id)) AS blocked,
+                       (SELECT count(*) FROM milestone m
+                        WHERE m.project_id = p.id AND m.org_id = p.org_id AND m.status = 'OPEN') AS milestones
+                FROM project p
+                LEFT JOIN task t ON t.project_id = p.id AND t.org_id = p.org_id AND t.deleted_at IS NULL
+                WHERE p.id = :projectId AND p.org_id = :orgId
+                GROUP BY p.id, p.org_id, p.key, p.name, p.description, p.status, p.start_date, p.target_date
+                """.formatted(OPEN))
+                .param("orgId", scope.orgId()).param("projectId", scope.projectId()).param("today", today)
+                .query((rs, n) -> new ProjectOverview(rs.getString("key"), rs.getString("name"),
+                        rs.getString("description"), rs.getString("status"),
+                        rs.getObject("start_date", LocalDate.class), rs.getObject("target_date", LocalDate.class),
+                        rs.getInt("todo"), rs.getInt("in_progress"), rs.getInt("in_review"), rs.getInt("done"),
+                        rs.getInt("cancelled"), rs.getInt("open_points"), rs.getInt("overdue"), rs.getInt("blocked"),
+                        rs.getInt("milestones")))
+                .single();
     }
 
     private static int cap(int limit) {

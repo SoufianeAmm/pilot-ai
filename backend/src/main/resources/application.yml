@@ -116,6 +116,7 @@ flowpilot:
       tools-enabled: true                                     # the model may read tasks, milestones, workload
       max-tool-calls: 6                                       # per answer
       tool-row-limit: 20                                      # rows per tool result
+      questions-per-minute: ${FLOWPILOT_AI_QUESTIONS_PER_MINUTE:10}   # per user, then 429 + Retry-After
 
   organizations:
     invitation-ttl: 7d
