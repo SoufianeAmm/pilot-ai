@@ -3,9 +3,12 @@ import { LoginPage } from '../features/auth/LoginPage'
 import { RegisterPage } from '../features/auth/RegisterPage'
 import { GuestOnly, RequireAuth } from '../features/auth/RequireAuth'
 import { AnalystPage } from '../features/ai/AnalystPage'
+import { ActivityPage } from '../features/activity/ActivityPage'
 import { AcceptInvitationPage } from '../features/orgs/AcceptInvitationPage'
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage'
 import { DocumentsPage } from '../features/documents/DocumentsPage'
+import { MilestonesPage } from '../features/milestones/MilestonesPage'
+import { TasksPage } from '../features/tasks/TasksPage'
 import { CreateOrganizationPage } from '../features/orgs/CreateOrganizationPage'
 import { MembersPage } from '../features/orgs/MembersPage'
 import { OrgIndexRedirect } from '../features/orgs/OrgIndexRedirect'
@@ -40,6 +43,9 @@ export const routes: RouteObject[] = [
               { index: true, element: <OrgOverviewPage /> },
               { path: 'members', element: <MembersPage /> },
               { path: 'projects', element: <ProjectsPage /> },
+              { path: 'projects/:projectId/tasks', element: <TasksPage /> },
+              { path: 'projects/:projectId/milestones', element: <MilestonesPage /> },
+              { path: 'projects/:projectId/activity', element: <ActivityPage /> },
               { path: 'projects/:projectId/documents', element: <DocumentsPage /> },
               { path: 'projects/:projectId/analytics', element: <AnalyticsPage /> },
               { path: 'projects/:projectId/ai', element: <AnalystPage /> },

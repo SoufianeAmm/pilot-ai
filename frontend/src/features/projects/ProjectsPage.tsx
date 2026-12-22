@@ -40,13 +40,27 @@ export function ProjectsPage() {
                 </p>
                 <p className="text-xs text-slate-500">{STATUS_LABELS[project.status]}</p>
               </div>
-              <div className="flex gap-4">
+              <div className="flex flex-wrap gap-4">
                 <Link
-                  to={`${project.id}/ai`}
+                  to={`${project.id}/tasks`}
                   className="text-sm font-medium text-indigo-600 hover:underline"
-                  aria-label={`AI analyst of ${project.name}`}
+                  aria-label={`Tasks of ${project.name}`}
                 >
-                  AI analyst
+                  Tasks
+                </Link>
+                <Link
+                  to={`${project.id}/milestones`}
+                  className="text-sm font-medium text-indigo-600 hover:underline"
+                  aria-label={`Milestones of ${project.name}`}
+                >
+                  Milestones
+                </Link>
+                <Link
+                  to={`${project.id}/activity`}
+                  className="text-sm font-medium text-indigo-600 hover:underline"
+                  aria-label={`Activity of ${project.name}`}
+                >
+                  Activity
                 </Link>
                 <Link
                   to={`${project.id}/analytics`}
@@ -61,6 +75,13 @@ export function ProjectsPage() {
                   aria-label={`Documents of ${project.name}`}
                 >
                   Documents
+                </Link>
+                <Link
+                  to={`${project.id}/ai`}
+                  className="text-sm font-medium text-indigo-600 hover:underline"
+                  aria-label={`AI analyst of ${project.name}`}
+                >
+                  AI analyst
                 </Link>
               </div>
             </li>
