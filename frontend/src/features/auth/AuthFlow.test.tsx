@@ -32,10 +32,19 @@ describe('authentication flow', () => {
     tokenStore.set(null)
   })
 
-  it('sends a signed-out visitor to the login page', async () => {
+  it('shows a signed-out visitor the landing page', async () => {
     mockApi(NO_SESSION)
 
     const router = renderApp('/')
+
+    expect(await screen.findByRole('heading', { level: 1, name: /AI analyst/ })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/welcome')
+  })
+
+  it('sends a signed-out visitor of a deep link to the login page', async () => {
+    mockApi(NO_SESSION)
+
+    const router = renderApp('/orgs/new')
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')

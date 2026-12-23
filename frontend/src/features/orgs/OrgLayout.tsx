@@ -45,27 +45,30 @@ export function OrgLayout() {
   return (
     <OrgContext.Provider value={org.data}>
       <div className="space-y-6">
-        <div className="space-y-5 border-b border-slate-200">
-          <div>
-            <h1 className="text-3xl font-extrabold tracking-tight">{org.data.name}</h1>
-            <p className="text-sm text-slate-500">You are {article(ROLE_LABELS[org.data.role])} here.</p>
+        <div className="full-bleed bg-hero -mt-8 text-white">
+          <div className="mx-auto max-w-6xl space-y-6 px-4 pt-10">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.25em] text-indigo-400">Organization</p>
+              <h1 className="mt-1 text-3xl font-extrabold tracking-tight">{org.data.name}</h1>
+              <p className="text-sm text-slate-400">You are {article(ROLE_LABELS[org.data.role])} here.</p>
+            </div>
+            <nav aria-label="Organization" className="-mb-px flex gap-6 overflow-x-auto">
+              {tabs.map((tab) => (
+                <NavLink
+                  key={tab.label}
+                  to={tab.to}
+                  end={tab.end}
+                  className={({ isActive }) =>
+                    `whitespace-nowrap border-b-2 pb-2 text-sm font-medium ${
+                      isActive ? 'border-accent text-white' : 'border-transparent text-slate-400 hover:text-white'
+                    }`
+                  }
+                >
+                  {tab.label}
+                </NavLink>
+              ))}
+            </nav>
           </div>
-          <nav aria-label="Organization" className="-mb-px flex gap-6 overflow-x-auto">
-            {tabs.map((tab) => (
-              <NavLink
-                key={tab.label}
-                to={tab.to}
-                end={tab.end}
-                className={({ isActive }) =>
-                  `whitespace-nowrap border-b-2 pb-2 text-sm font-medium ${
-                    isActive ? 'border-accent text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900'
-                  }`
-                }
-              >
-                {tab.label}
-              </NavLink>
-            ))}
-          </nav>
         </div>
         <Outlet />
       </div>

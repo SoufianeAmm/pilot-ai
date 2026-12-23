@@ -16,7 +16,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signedOut = useCallback(() => {
     tokenStore.set(null)
     queryClient.clear()
-    setState({ status: 'anonymous' })
+    setState({ status: 'anonymous', endedSession: true })
   }, [queryClient])
 
   useEffect(() => {

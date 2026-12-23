@@ -15,11 +15,14 @@ import { OrgIndexRedirect } from '../features/orgs/OrgIndexRedirect'
 import { OrgLayout } from '../features/orgs/OrgLayout'
 import { OrgOverviewPage } from '../features/orgs/OrgOverviewPage'
 import { OrgSettingsPage } from '../features/orgs/OrgSettingsPage'
+import { LandingPage } from '../features/landing/LandingPage'
 import { ProjectsPage } from '../features/projects/ProjectsPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { AppLayout } from './AppLayout'
 
 export const routes: RouteObject[] = [
+  // Public home page, with its own header; signed-in users go straight to the app.
+  { element: <GuestOnly />, children: [{ path: '/welcome', element: <LandingPage /> }] },
   {
     path: '/',
     element: <AppLayout />,
