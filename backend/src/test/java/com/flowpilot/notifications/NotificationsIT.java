@@ -2,9 +2,13 @@ package com.flowpilot.notifications;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.http.HttpResponse;
+import java.util.UUID;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.context.annotation.Import;
@@ -25,6 +29,9 @@ import com.jayway.jsonpath.JsonPath;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import(RecordingInvitationMailer.Config.class)
 class NotificationsIT extends PostgresIntegrationTest {
+
+    @Value("${local.server.port}")
+    int port;
 
     @Autowired
     RecordingInvitationMailer mailer;
@@ -75,7 +82,7 @@ class NotificationsIT extends PostgresIntegrationTest {
     @Test
     void reassigningTask_notifiesOnlyTheNewAssignee() {
         String task = createTask("Changing hands", contributor.id());
-        long version = JsonPath.<Integer>read(http.get(taskPath(task), owner.auth()), "$.version");
+        long version = JsonPath.<Integer>read(http.get(taskPath(task), owner.auth()).body(), "$.version");
         var reassigned = http.send("PATCH", taskPath(task),
                 "{\"assigneeId\":\"%s\",\"version\":%d}".formatted(manager.id(), version), owner.auth());
         assertThat(reassigned.statusCode()).as(reassigned.body()).isEqualTo(200);
@@ -90,7 +97,7 @@ class NotificationsIT extends PostgresIntegrationTest {
     @Test
     void updatingWithoutChangingTheAssignee_notifiesNobody() {
         String task = createTask("Stable assignment", contributor.id());
-        long version = JsonPath.<Integer>read(http.get(taskPath(task), owner.auth()), "$.version");
+        long version = JsonPath.<Integer>read(http.get(taskPath(task), owner.auth()).body(), "$.version");
         http.send("PATCH", taskPath(task),
                 "{\"title\":\"Renamed but same assignee\",\"assigneeId\":\"%s\",\"version\":%d}"
                         .formatted(contributor.id(), version),
@@ -183,7 +190,7 @@ class NotificationsIT extends PostgresIntegrationTest {
         return Long.parseLong(json(http.get("/api/v1/notifications/unread-count", user.auth()), "$.count"));
     }
 
-    private String createTask(String title, String assigneeId) {
+    private String createTask(String title, UUID assigneeId) {
         var created = http.postJson(
                 "/api/v1/orgs/" + orgId + "/projects/" + projectId + "/tasks",
                 "{\"title\":\"%s\",\"assigneeId\":\"%s\"}".formatted(title, assigneeId),
@@ -222,7 +229,7 @@ class NotificationsIT extends PostgresIntegrationTest {
         assertThat(added.statusCode()).as(added.body()).isEqualTo(200);
     }
 
-    private static String json(String body, String path) {
-        return String.valueOf((Object) JsonPath.read(body, path));
+    private static String json(HttpResponse<String> response, String path) {
+        return String.valueOf((Object) JsonPath.read(response.body(), path));
     }
 }
