@@ -68,3 +68,9 @@ jobs:
         run: docker compose --env-file .env.example config --quiet
       - name: Build backend image
         run: docker build --tag flowpilot-backend:ci backend
+      - name: Build web image (frontend on nginx)
+        run: docker build --tag flowpilot-web:ci frontend
+      - name: Check the nginx config
+        run: >
+          docker run --rm --add-host app:127.0.0.1
+          -v "$PWD/infra/nginx/conf.d:/etc/nginx/conf.d:ro" flowpilot-web:ci nginx -t

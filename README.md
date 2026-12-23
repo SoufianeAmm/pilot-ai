@@ -154,8 +154,8 @@ The project aims to evaluate AI responses for factual correctness, citation qual
 - [ ] Dashboard and analytics
 - [ ] LLM integration and AI Project Analyst
 - [ ] Document processing and RAG
-- [ ] Nginx reverse proxy and load balancing
-- [ ] Docker Compose deployment
+- [x] Nginx reverse proxy and load balancing
+- [x] Docker Compose deployment
 - [ ] Automated testing and CI/CD
 - [ ] AI evaluation and load testing
 - [ ] Documentation and final demonstration

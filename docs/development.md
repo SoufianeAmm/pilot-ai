@@ -12,20 +12,27 @@ copy .env.example .env        # then replace every "change-me" with a random pas
 cd frontend; npm install; cd ..
 ```
 
-## Run the stack (database, migrations, API)
+## Run the stack (database, migrations, 2 app replicas, nginx)
 ```powershell
 docker compose up --build -d
-docker compose ps             # migrate: "Exited (0)", app: "healthy"
+docker compose ps             # migrate: "Exited (0)", app-1 and app-2: "healthy", nginx: "healthy"
 curl http://127.0.0.1:8090/api/v1/meta
 ```
-Startup order: `db` becomes healthy → `migrate` applies Flyway migrations and exits with code 0 → `app` starts.
+Then open **http://localhost:8090**: nginx serves the built web app and sends `/api` to the replicas.
+
+Startup order: `db` becomes healthy → `migrate` applies Flyway migrations and exits with code 0 → the `app` replicas start → `nginx` starts once they are healthy.
+
+- **Replicas:** `FLOWPILOT_APP_REPLICAS` in `.env` (default 2). `/api/v1/meta` returns the answering replica in `instance`.
+- **Nginx config:** `infra/nginx/conf.d/` is mounted, so after editing it run `docker compose exec nginx nginx -t` then `docker compose exec nginx nginx -s reload`. No rebuild needed.
+- **Failover test (backlog H7):** `powershell -ExecutionPolicy Bypass -File scripts/failover-test.ps1` stops `flowpilot-app-2` during 150 requests, starts it again, and fails if any request failed.
+- **Edge limits (per client IP):** logins and other `/auth` calls 10 per minute (burst 10), AI questions 20 per minute (burst 10), other API calls 30 per second (burst 60). Request bodies are limited to 1 MB, or 25 MB for PDF uploads. Nginx's own errors (429, 413, 503) come back as problem JSON, like the API's.
 
 Stop it with `docker compose down`. Add `-v` to also **delete the database volume**, which re-runs `infra/postgres/init` on the next start.
 
 ## Run the frontend
 ```powershell
 cd frontend
-npm run dev                   # http://localhost:5173, proxies /api to http://localhost:8090
+npm run dev                   # http://localhost:5173 with hot reload, proxies /api to nginx on http://localhost:8090
 ```
 
 ## Tests
@@ -47,7 +54,8 @@ docker run --rm -v "${PWD}:/workspace" -v flowpilot-m2:/root/.m2 `
 | Port | Service | Exposed |
 |---|---|---|
 | 5173 | Vite dev server | localhost |
-| 8090 | API (`FLOWPILOT_HTTP_PORT` in `.env`) | localhost only, until Nginx arrives in Phase 5 |
+| 8090 | Nginx: web app and API (`FLOWPILOT_HTTP_PORT` in `.env`) | localhost only |
+| 8080 | App replicas | inside Docker only, reached through nginx |
 | 8081 | Actuator (health, metrics) | inside Docker only |
 | 5432 | PostgreSQL | localhost only |
 

@@ -2,20 +2,22 @@
 #   docker compose up --build -d
 # Requires a .env file next to this one (copy .env.example and set the passwords).
 #
-# Start order: db (healthy) -> migrate (runs Flyway once, exits 0) -> app.
-# Phase 5 adds Nginx in front and scales "app" to several replicas.
+# Start order: db (healthy) -> migrate (runs Flyway once, exits 0) -> app (2 replicas, healthy) -> nginx.
+# Open http://localhost:8090 (FLOWPILOT_HTTP_PORT): nginx serves the web app and load-balances /api
+# across the replicas (docs/01-architecture.md section 10). The replicas are not reachable directly.
 name: flowpilot
 
+# Only "migrate" builds the backend image; "app" reuses it. Two services building the same tag in
+# parallel made "docker compose up --build" fail with "No such container" on some machines.
 x-backend-image: &backend-image
-  build: ./backend
   image: flowpilot-backend:local
 
 x-app-environment: &app-environment
   FLOWPILOT_DB_URL: jdbc:postgresql://db:5432/flowpilot
   FLOWPILOT_DB_APP_PASSWORD: ${FLOWPILOT_DB_APP_PASSWORD:?set FLOWPILOT_DB_APP_PASSWORD in .env}
   FLOWPILOT_JWT_SECRET: ${FLOWPILOT_JWT_SECRET:?set FLOWPILOT_JWT_SECRET in .env}
-  FLOWPILOT_ALLOWED_ORIGINS: ${FLOWPILOT_ALLOWED_ORIGINS:-http://localhost:5173}
-  FLOWPILOT_DOCUMENTS_PATH: /data/documents   # NEW
+  FLOWPILOT_ALLOWED_ORIGINS: ${FLOWPILOT_ALLOWED_ORIGINS:-http://localhost:${FLOWPILOT_HTTP_PORT:-8090},http://localhost:5173}
+  FLOWPILOT_DOCUMENTS_PATH: /data/documents
   LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
   FLOWPILOT_OLLAMA_URL: ${FLOWPILOT_OLLAMA_URL:-http://host.docker.internal:11434}
 
@@ -44,6 +46,7 @@ services:
 
   migrate:
     <<: *backend-image
+    build: ./backend
     environment:
       <<: *app-environment
       SPRING_PROFILES_ACTIVE: migrate
@@ -56,16 +59,22 @@ services:
 
   app:
     <<: *backend-image
+    pull_policy: never   # built by "migrate" above, never pulled from a registry
     environment: *app-environment
     depends_on:
       migrate:
         condition: service_completed_successfully
-    ports:
-      # Temporary direct access (replaced by Nginx in Phase 5). Host port is configurable
-      # because 8080 is often taken by other local projects.
-      - "127.0.0.1:${FLOWPILOT_HTTP_PORT:-8090}:8080"
-    volumes:                                    # NEW
-      - documents:/data/documents               # NEW
+    # Identical, stateless replicas: sessions are JWTs, rate limits and the job queue live in
+    # PostgreSQL, and every replica mounts the same documents volume.
+    deploy:
+      replicas: ${FLOWPILOT_APP_REPLICAS:-2}
+      resources:
+        limits:
+          memory: 1g
+    # graceful shutdown: readiness goes DOWN, in-flight requests finish, nginx stops sending new ones
+    stop_grace_period: 40s
+    volumes:
+      - documents:/data/documents
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/readiness || exit 1"]
       interval: 10s
@@ -74,9 +83,29 @@ services:
       retries: 3
     networks: [backend]
 
+  nginx:
+    # the built web app (frontend/Dockerfile) on nginx; its config is mounted from infra/nginx
+    build: ./frontend
+    image: flowpilot-web:local
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      # Host port is configurable because 8080 is often taken by other local projects.
+      - "127.0.0.1:${FLOWPILOT_HTTP_PORT:-8090}:80"
+    volumes:
+      - ./infra/nginx/conf.d:/etc/nginx/conf.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    networks: [backend]
+
 volumes:
   pgdata:
-  documents:                                    # NEW
+  documents:
 
 networks:
   backend:
