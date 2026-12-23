@@ -1,4 +1,4 @@
-import { apiGet } from '../../api/client'
+import { apiGet, apiPost } from '../../api/client'
 import type { Page } from '../orgs/orgApi'
 
 export type ProjectStatus = 'PLANNED' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'ARCHIVED'
@@ -28,11 +28,21 @@ export interface Project {
   version: number
 }
 
+export interface CreateProjectInput {
+  key: string
+  name: string
+  description?: string
+  startDate?: string
+  targetDate?: string
+}
+
 export const PROJECTS_PAGE_SIZE = 50
 
 export const projectApi = {
   list: (orgId: string, signal?: AbortSignal) =>
     apiGet<Page<Project>>(`/orgs/${orgId}/projects?page=0&size=${PROJECTS_PAGE_SIZE}`, signal),
+
+  create: (orgId: string, input: CreateProjectInput) => apiPost<Project>(`/orgs/${orgId}/projects`, input),
 
   get: (orgId: string, projectId: string, signal?: AbortSignal) =>
     apiGet<Project>(`/orgs/${orgId}/projects/${projectId}`, signal),
