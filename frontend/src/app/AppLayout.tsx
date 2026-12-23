@@ -6,11 +6,16 @@ import { OrgSwitcher } from '../features/orgs/OrgSwitcher'
 
 export function AppLayout() {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen text-slate-900">
+      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-canvas/70 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <Link to="/" className="text-lg font-semibold tracking-tight">
-            FlowPilot <span className="text-indigo-600">AI</span>
+          <Link to="/" className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+            <span aria-hidden className="bg-brand grid h-8 w-8 place-items-center rounded-lg text-sm text-snow shadow-lg shadow-accent/30">
+              F
+            </span>
+            <span>
+              FlowPilot <span className="text-brand">AI</span>
+            </span>
           </Link>
           <AccountMenu />
         </div>

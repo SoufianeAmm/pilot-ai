@@ -21,14 +21,14 @@ export function TrendChart({ points }: { points: SnapshotPoint[] }) {
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       className="w-full max-w-xl"
     >
-      <line x1={PAD} x2={WIDTH - PAD} y1={y(75)} y2={y(75)} stroke="#cbd5e1" strokeDasharray="4 4" />
-      <text x={PAD} y={y(75) - 4} fontSize="10" fill="#64748b">75</text>
-      <polyline points={line} fill="none" stroke="#4f46e5" strokeWidth="2" />
+      <line x1={PAD} x2={WIDTH - PAD} y1={y(75)} y2={y(75)} stroke="#34343f" strokeDasharray="4 4" />
+      <text x={PAD} y={y(75) - 4} fontSize="10" fill="#9b9bab">75</text>
+      <polyline points={line} fill="none" stroke="#e11d48" strokeWidth="2" />
       {points.map((point, index) => (
-        <circle key={point.date} cx={x(index)} cy={y(point.healthScore)} r="3" fill="#4f46e5" />
+        <circle key={point.date} cx={x(index)} cy={y(point.healthScore)} r="3" fill="#fb7185" />
       ))}
-      <text x={PAD} y={HEIGHT - 6} fontSize="10" fill="#64748b">{shortDate(first.date)}</text>
-      <text x={WIDTH - PAD} y={HEIGHT - 6} fontSize="10" fill="#64748b" textAnchor="end">
+      <text x={PAD} y={HEIGHT - 6} fontSize="10" fill="#9b9bab">{shortDate(first.date)}</text>
+      <text x={WIDTH - PAD} y={HEIGHT - 6} fontSize="10" fill="#9b9bab" textAnchor="end">
         {shortDate(last.date)}
       </text>
     </svg>
