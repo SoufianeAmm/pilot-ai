@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { errorMessage } from '../../api/errors'
-import { FormAlert } from '../../components/form'
+import { Button, FormAlert } from '../../components/form'
 import { useCurrentOrg } from '../orgs/orgContext'
 import type { ProjectStatus } from './projectApi'
+import { NewProjectForm } from './NewProjectForm'
 import { useProjects } from './queries'
 
 const STATUS_LABELS: Record<ProjectStatus, string> = {
@@ -13,21 +15,33 @@ const STATUS_LABELS: Record<ProjectStatus, string> = {
   ARCHIVED: 'Archived',
 }
 
-/** The projects of the organization, each with a link to its documents. */
+/** Organization roles allowed to create projects (the backend's PROJECT_CREATE permission). */
+const CAN_CREATE = new Set(['OWNER', 'ADMIN', 'PROJECT_MANAGER'])
+
+/** The projects of the organization, each with links to its pages, and a form to add one. */
 export function ProjectsPage() {
   const org = useCurrentOrg()
   const projects = useProjects(org.id)
+  const [creating, setCreating] = useState(false)
+  const canCreate = CAN_CREATE.has(org.role)
 
   return (
     <section aria-labelledby="projects-heading" className="rounded-lg border border-slate-200 bg-white">
       <div className="flex items-baseline justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <h2 id="projects-heading" className="font-semibold">Projects</h2>
-        {projects.data && <p className="text-sm text-slate-500">{projects.data.totalElements} in total</p>}
+        <div className="flex items-center gap-4">
+          {projects.data && <p className="text-sm text-slate-500">{projects.data.totalElements} in total</p>}
+          {canCreate && !creating && <Button onClick={() => setCreating(true)}>New project</Button>}
+        </div>
       </div>
+      {creating && <NewProjectForm orgId={org.id} onCancel={() => setCreating(false)} />}
       {projects.isPending && <p role="status" className="px-5 py-6 text-sm text-slate-500">Loading projects…</p>}
       {projects.isError && <div className="p-5"><FormAlert>{errorMessage(projects.error)}</FormAlert></div>}
       {projects.data && projects.data.items.length === 0 && (
-        <p className="px-5 py-6 text-sm text-slate-500">There are no projects in this organization yet.</p>
+        <p className="px-5 py-6 text-sm text-slate-500">
+          There are no projects in this organization yet.
+          {canCreate ? ' Click New project to add the first one.' : ' Ask an owner, an admin or a project manager to create one.'}
+        </p>
       )}
       {projects.data && projects.data.items.length > 0 && (
         <ul className="divide-y divide-slate-100">
