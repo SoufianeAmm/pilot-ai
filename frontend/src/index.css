@@ -1,1 +1,139 @@
 @import "tailwindcss";
+
+/*
+ * FlowPilot dark theme (crimson accent).
+ *
+ * The pages are written with Tailwind's default palette (bg-white cards, slate text, indigo
+ * accents). Instead of rewriting every page, the palette itself is remapped here:
+ *   white   -> card surface        slate-50 .. 900 -> dark to light (inverted)
+ *   indigo  -> crimson accent      status colours  -> dark tints (50-200), light text (600-900)
+ * so the existing class names keep their meaning on a dark background. New code can use the
+ * semantic names below (bg-surface, bg-accent, text-snow...).
+ */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* semantic */
+  --color-canvas: #08080b;
+  --color-surface: #131318;
+  --color-raised: #1b1b22;
+  --color-snow: #ffffff;
+  --color-accent: #e11d48;
+  --color-accent-hover: #f43f5e;
+  --color-accent-deep: #9f1239;
+
+  /* cards */
+  --color-white: #131318;
+
+  /* neutrals, inverted: low numbers are dark backgrounds, high numbers light text */
+  --color-slate-50: #0e0e12;
+  --color-slate-100: #1d1d25;
+  --color-slate-200: #26262f;
+  --color-slate-300: #34343f;
+  --color-slate-400: #6c6c7a;
+  --color-slate-500: #9b9bab;
+  --color-slate-600: #b3b3c1;
+  --color-slate-700: #cdcdd8;
+  --color-slate-800: #e3e3ea;
+  --color-slate-900: #f6f6f9;
+
+  /* accent (was indigo) */
+  --color-indigo-50: #240b12;
+  --color-indigo-100: #3a0f1b;
+  --color-indigo-200: #6b1426;
+  --color-indigo-300: #9f1239;
+  --color-indigo-400: #f43f5e;
+  --color-indigo-500: #e11d48;
+  --color-indigo-600: #fb7185;
+  --color-indigo-700: #fda4af;
+  --color-indigo-800: #fecdd3;
+
+  /* status colours: dark tints for backgrounds, light shades for text */
+  --color-red-50: #2a0e12;
+  --color-red-100: #3d1218;
+  --color-red-200: #6b1b24;
+  --color-red-300: #8f2a33;
+  --color-red-400: #f87171;
+  --color-red-500: #ef4444;
+  --color-red-600: #fca5a5;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+
+  --color-rose-50: #2a0d16;
+  --color-rose-200: #6b1830;
+
+  --color-amber-50: #2a1f0a;
+  --color-amber-100: #3b2a0c;
+  --color-amber-200: #6b4b12;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
+
+  --color-orange-50: #2b170b;
+  --color-orange-100: #3d1f0d;
+  --color-orange-200: #6b3714;
+  --color-orange-700: #fdba74;
+  --color-orange-800: #fed7aa;
+
+  --color-emerald-50: #0b2219;
+  --color-emerald-100: #0e2f22;
+  --color-emerald-200: #14533b;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+
+  --color-sky-100: #0c2636;
+  --color-sky-800: #bae6fd;
+
+  --color-violet-100: #1f1536;
+  --color-violet-800: #ddd6fe;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-canvas text-slate-900 antialiased;
+    background-image:
+      radial-gradient(60rem 30rem at 10% -10%, rgb(225 29 72 / 0.16), transparent 60%),
+      radial-gradient(40rem 24rem at 100% 0%, rgb(159 18 57 / 0.14), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: rgb(225 29 72 / 0.45);
+    color: #fff;
+  }
+
+  /* form controls that do not set their own background */
+  input,
+  textarea,
+  select {
+    background-color: var(--color-raised);
+  }
+
+  /* slim dark scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #34343f transparent;
+  }
+}
+
+@layer utilities {
+  /* the FlowPilot gradient, for the logo and hero headings */
+  .text-brand {
+    background: linear-gradient(90deg, #fb7185, #e11d48 45%, #f97316);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .bg-brand {
+    background: linear-gradient(135deg, #e11d48, #9f1239 60%, #7c2d12);
+  }
+
+  /* cards lift slightly, like posters on a streaming home page */
+  .card-glow {
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.04), 0 10px 30px -12px rgb(0 0 0 / 0.8);
+  }
+}

@@ -45,9 +45,9 @@ export function OrgLayout() {
   return (
     <OrgContext.Provider value={org.data}>
       <div className="space-y-6">
-        <div className="space-y-4 border-b border-slate-200">
+        <div className="space-y-5 border-b border-slate-200">
           <div>
-            <h1 className="text-2xl font-semibold">{org.data.name}</h1>
+            <h1 className="text-3xl font-extrabold tracking-tight">{org.data.name}</h1>
             <p className="text-sm text-slate-500">You are {article(ROLE_LABELS[org.data.role])} here.</p>
           </div>
           <nav aria-label="Organization" className="-mb-px flex gap-6 overflow-x-auto">
@@ -58,7 +58,7 @@ export function OrgLayout() {
                 end={tab.end}
                 className={({ isActive }) =>
                   `whitespace-nowrap border-b-2 pb-2 text-sm font-medium ${
-                    isActive ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-600 hover:text-slate-900'
+                    isActive ? 'border-accent text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900'
                   }`
                 }
               >
