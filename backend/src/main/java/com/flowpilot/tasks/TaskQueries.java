@@ -26,13 +26,16 @@ public interface TaskQueries {
     boolean taskExists(UUID orgId, UUID projectId, UUID taskId);
 
     /**
-     * The identifying bits of a task (human key, title), whether or not it is soft-deleted — the
-     * activity feed renders summaries of past events, including deletions.
+     * The identifying bits of a task (human key, title, reporter, assignee), whether or not it is
+     * soft-deleted — the activity feed renders summaries of past events, including deletions, and
+     * the notifications module addresses the reporter and assignee of a commented task. The
+     * reporter is always set; {@code assigneeId} is null for unassigned tasks.
      */
     Optional<TaskSummary> findTaskSummary(UUID orgId, UUID projectId, UUID taskId);
 
     /** The human-facing identity of a task: the "{@code <project.key>-<number>}" key plus its title. */
-    record TaskSummary(UUID taskId, String projectKey, int number, String title) {
+    record TaskSummary(UUID taskId, String projectKey, int number, String title,
+                       UUID reporterId, UUID assigneeId) {
 
         /** "FP-42" style key. */
         public String key() {

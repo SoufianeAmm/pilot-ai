@@ -19,8 +19,9 @@ import com.flowpilot.tasks.internal.persistence.TaskRepository;
 
 /**
  * Implements {@link TaskQueries}: project-scoped task existence checks and task summaries for other
- * modules (comments validate their task; the activity feed renders "{@code FP-42}" style keys), and
- * the read-only project data behind the AI analyst's tools (plain SQL, read-only transactions).
+ * modules (comments validate their task; the activity feed renders "{@code FP-42}" style keys; the
+ * notifications module addresses the reporter and assignee of a commented task), and the read-only
+ * project data behind the AI analyst's tools (plain SQL, read-only transactions).
  */
 @Service
 class TaskQueriesService implements TaskQueries {
@@ -47,7 +48,7 @@ class TaskQueriesService implements TaskQueries {
         // deliberately NOT filtered by deleted_at: the activity feed summarizes deleted tasks too
         return tasks.findByIdAndProjectIdAndOrgId(taskId, projectId, orgId)
                 .map(task -> new TaskSummary(task.getId(), projectQueries.keyOf(orgId, projectId),
-                        task.getNumber(), task.getTitle()));
+                        task.getNumber(), task.getTitle(), task.getReporterId(), task.getAssigneeId()));
     }
 
     // ------------------------------------------------------------ project data (AI analyst tools)
