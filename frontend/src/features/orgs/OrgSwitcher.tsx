@@ -25,7 +25,7 @@ export function OrgSwitcher() {
           const value = event.target.value
           navigate(value === NEW_ORG ? '/orgs/new' : `/orgs/${value}`)
         }}
-        className="max-w-48 truncate rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm shadow-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200"
+        className="max-w-48 truncate rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-sm text-white outline-none hover:bg-white/15 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/40 [&>option]:text-slate-900"
       >
         {!known && <option value="" disabled>Choose an organization</option>}
         {orgs.data.map((org) => (

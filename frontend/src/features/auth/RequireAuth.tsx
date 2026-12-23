@@ -11,6 +11,11 @@ export function RequireAuth() {
     return <SessionLoading />
   }
   if (state.status === 'anonymous') {
+    // A first visit to the bare home address shows the public landing page. Deep links, and
+    // users who just signed out or whose session expired, go to the sign-in page.
+    if (location.pathname === '/' && !location.search && !state.endedSession) {
+      return <Navigate to="/welcome" replace />
+    }
     const redirect: RedirectState = { from: { pathname: location.pathname, search: location.search } }
     return <Navigate to="/login" replace state={redirect} />
   }

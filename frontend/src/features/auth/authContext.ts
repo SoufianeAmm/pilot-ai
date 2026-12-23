@@ -3,7 +3,8 @@ import type { RegisterInput, User } from './authApi'
 
 export type AuthState =
   | { status: 'loading' }
-  | { status: 'anonymous' }
+  /** endedSession: the user was signed in during this visit and signed out or expired. */
+  | { status: 'anonymous'; endedSession?: boolean }
   | { status: 'authenticated'; user: User }
 
 export interface AuthContextValue {
